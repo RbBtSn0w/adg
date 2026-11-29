@@ -13,7 +13,7 @@ import {
 } from "../src/self-update.ts";
 import { checkForUpdate, formatUpdateNotice } from "../src/update-check.ts";
 import { ui } from "../src/render/ui.ts";
-import { PLUGIN_ALIASES, PLUGIN_COMMANDS, TARGET_ALIASES, TOP_USAGE, fail, wantsHelp } from "../src/cli/index.ts";
+import { CliUsageError, PLUGIN_ALIASES, PLUGIN_COMMANDS, TARGET_ALIASES, TOP_USAGE, fail, wantsHelp } from "../src/cli/index.ts";
 import { ADAPTER_TARGETS } from "../src/adapters/index.ts";
 import { runPlugins } from "../src/cli/handlers.ts";
 import { getTracer, shutdownTelemetry, sanitizeArgs } from "../src/telemetry.ts";
@@ -261,19 +261,21 @@ async function main(argv: string[]): Promise<number | void> {
       }
       return outcome.exitCode;
     } catch (error) {
-      outcome = commandOutcome("failure", "internal");
+      const isUsageError = error instanceof CliUsageError;
+      const errorCategory = isUsageError ? "user" : "internal";
+      outcome = commandOutcome("failure", errorCategory);
       span.setAttribute("adg.command.outcome", outcome.kind);
       span.setAttribute("process.exit.code", outcome.exitCode);
-      span.setAttribute(
-        "error.type",
-        error instanceof Error ? error.name : "_OTHER",
-      );
-      span.setAttribute("error.category", outcome.errorCategory!);
-      span.setAttribute("error.expected", false);
+      const exceptionType = error instanceof Error ? error.name : "_OTHER";
+      span.setAttribute("error.type", isUsageError ? `EXIT_CODE_${outcome.exitCode}` : exceptionType);
+      span.setAttribute("error.category", errorCategory);
+      span.setAttribute("error.expected", isUsageError);
       span.setStatus({
         code: SpanStatusCode.ERROR,
         message: "CLI command failed",
       });
+      // fail() already printed the diagnostic and usage.
+      if (isUsageError) return outcome.exitCode;
       throw error;
     } finally {
       span.end();
