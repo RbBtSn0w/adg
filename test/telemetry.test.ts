@@ -6,13 +6,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import type { Attributes, Span } from "@opentelemetry/api";
+import { SpanKind, SpanStatusCode, type Attributes, type Span } from "@opentelemetry/api";
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-proto";
-import { SimpleSpanProcessor } from "@opentelemetry/sdk-trace-base";
+import { SimpleSpanProcessor, type ReadableSpan } from "@opentelemetry/sdk-trace-base";
 import { NodeTracerProvider } from "@opentelemetry/sdk-trace-node";
 
-import { readLock, writeLock } from "../src/lock.ts";
+import { emptyLock, readLock, writeLock } from "../src/lock.ts";
 import { readManifest } from "../src/manifest.ts";
+import { lockPath } from "../src/paths.ts";
 import {
   ADG_SAFE_POSITIONALS,
   defaultTelemetryConfig,
@@ -28,6 +29,9 @@ import { migrateLayout } from "../src/commands/migrate.ts";
 import { installPlugin } from "../src/commands/install.ts";
 import { defaultGitRunner, gitErrorType, runGit } from "../src/sources.ts";
 import { PLUGIN_ALIASES, PLUGIN_COMMANDS } from "../src/cli/index.ts";
+import { writeUpdateCache } from "../src/update-check.ts";
+import { tmp } from "./helpers.ts";
+import { spawnAdg } from "./sandbox-helpers.mjs";
 
 interface RecordedEvent {
   name: string;
@@ -188,6 +192,69 @@ test("managed gateway exporter setup suppresses and restores ambient OTLP header
 
 test("OTEL_SDK_DISABLED disables telemetry", () => {
   assert.equal(defaultTelemetryConfig({ OTEL_SDK_DISABLED: "true" }).enabled, false);
+});
+
+function captureFailedCliSpan(root: string, args: string[], failingLockPath?: string) {
+  const stateHome = join(root, "state");
+  writeUpdateCache({ latestVersion: "0.0.0", checkedAt: new Date().toISOString() }, { XDG_STATE_HOME: stateHome });
+  const spansFile = join(root, "spans.json");
+  const preload = new URL("./fixtures/cli-telemetry-preload.mjs", import.meta.url);
+  const { result } = spawnAdg(args, {
+    isolationRoot: root,
+    cwd: root,
+    timeout: 10_000,
+    env: {
+      NODE_OPTIONS: `--import=${preload.href}`,
+      XDG_STATE_HOME: stateHome,
+      OTEL_SDK_DISABLED: "true",
+      ADG_TEST_CLI_SPANS_FILE: spansFile,
+      ADG_TEST_CLI_FAILING_LOCK_PATH: failingLockPath,
+    },
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status, 1, result.stderr);
+
+  type CapturedSpan = Pick<ReadableSpan, "name" | "kind" | "status" | "attributes">;
+  const spans = JSON.parse(readFileSync(spansFile, "utf8")) as CapturedSpan[];
+  const cliSpans = spans.filter((span) => span.name === "adg");
+  assert.equal(cliSpans.length, 1);
+  const [span] = cliSpans;
+  assert.ok(span);
+  assert.equal(span.kind, SpanKind.INTERNAL);
+  assert.equal(span.status.code, SpanStatusCode.ERROR);
+  assert.equal(span.attributes["process.executable.name"], "adg");
+  assert.equal(span.attributes["process.exit.code"], 1);
+  assert.equal(span.attributes["adg.command.outcome"], "failure");
+  return { span, stderr: result.stderr };
+}
+
+// (Regression: #213)
+test("an unknown top-level command records an expected usage failure on the CLI span", (t) => {
+  const root = tmp();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const { span, stderr } = captureFailedCliSpan(root, ["audit-invalid-domain"]);
+  assert.equal(span.attributes["error.category"], "user");
+  assert.equal(span.attributes["error.expected"], true);
+  assert.equal(span.attributes["error.type"], "EXIT_CODE_1");
+  assert.equal(span.attributes["adg.command.is_operation"], false);
+  assert.deepEqual(span.attributes["process.command_args"], ["adg", "[VALUE]"]);
+  assert.equal(stderr.match(/unknown domain: audit-invalid-domain/g)?.length, 1, stderr);
+  assert.match(stderr, /^Quick start:$/m);
+});
+
+// (Regression: #213)
+test("an unexpected plugin command exception records an internal failure on the CLI span", (t) => {
+  const root = tmp();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const file = lockPath(root);
+  writeLock(file, emptyLock());
+  const { span, stderr } = captureFailedCliSpan(root, ["plugins", "list", "--dir", root], file);
+  assert.equal(span.attributes["error.category"], "internal");
+  assert.equal(span.attributes["error.expected"], false);
+  assert.equal(span.attributes["error.type"], "TypeError");
+  assert.equal(span.attributes["adg.command.is_operation"], true);
+  assert.match(stderr, /synthetic lock read failure/);
+  assert.doesNotMatch(JSON.stringify(span), /synthetic lock read failure/);
 });
 
 function eventSpan(events: RecordedEvent[]): Pick<Span, "addEvent"> {
