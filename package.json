@@ -19,7 +19,7 @@
     "adg": "dist/bin/adg.js"
   },
   "engines": {
-    "node": "^22.22.2 || ^24.15.0 || >=26"
+    "node": ">=22.22.2"
   },
   "scripts": {
     "adg": "node ./bin/adg.ts",
@@ -77,7 +77,7 @@
     "import-from-esm": "2.0.0",
     "publint": "0.3.25"
   },
-  "comment:overrides": "Security floors for transitive development tooling: pin npm to 12.2.2 so its bundled undici is patched. Product and CI Node support match npm 12: ^22.22.2 || ^24.15.0 || >=26. Every CI matrix entry uses isolated npm 12.2.2. Other floors patch handlebars, postcss-selector-parser, http-cache-semantics, brace-expansion, ip-address, undici, and js-yaml.",
+  "comment:overrides": "Security floors for transitive development tooling: pin npm to 12.2.2 so its bundled undici is patched. The release toolchain pins live in .github/actions/release-toolchain. Other floors patch handlebars, postcss-selector-parser, http-cache-semantics, brace-expansion, ip-address, undici, and js-yaml.",
   "overrides": {
     "npm": "12.2.2",
     "handlebars": "^4.7.10",

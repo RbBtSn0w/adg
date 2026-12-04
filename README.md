@@ -29,7 +29,7 @@ Real CLI output, edited into a 10-second replay; waits condensed.
 
 # Install and quick start
 
-Requires Node.js `^22.22.2 || ^24.15.0 || >=26`. CI and release tooling use npm 12.2.2.
+Requires Node.js 22.22.2 or later.
 
 Install the CLI once, then run `adg` from anywhere:
 
@@ -40,6 +40,9 @@ brew install adg
 # or run ad-hoc, no install:
 npx @rbbtsn0w/adg --help
 ```
+
+For an npm installation, `adg update` checks that the installed version is the
+one your shell runs on `PATH`.
 
 Try one skill in a project where you want to use both Codex and Claude Code.
 Install the corresponding agent CLIs first. Every command below names its

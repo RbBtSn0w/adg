@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { emptyLock, readLock, writeLock } from "../src/lock.ts";
@@ -273,6 +273,6 @@ test('native retry replays the saved lexical namespace through a canonical store
   try {
     const first = await syncNativeWithRetry({ pluginsDir: alias, scope: 'project', agent, activate: [], refresh: ['demo'], preserveRuntimeDisabled: true }); assert.equal(first.failures?.length, 1);
     fail = false; const replay = await replayNativeRetries({ pluginsDir: realpathSync(f.store), agents: [agent] }); assert.deepEqual(replay.pending, []); assert.equal(calls, 2);
-    rmSync(alias); assert.deepEqual((await replayNativeRetries({ pluginsDir: f.store, agents: [agent] })).pending, []); assert.equal(calls, 2);
+    unlinkSync(alias); assert.deepEqual((await replayNativeRetries({ pluginsDir: f.store, agents: [agent] })).pending, []); assert.equal(calls, 2);
   } finally { if (previous === undefined) delete process.env.ADG_NATIVE_RETRY_HOME; else process.env.ADG_NATIVE_RETRY_HOME = previous; rmSync(f.root, { recursive: true, force: true }); }
 });

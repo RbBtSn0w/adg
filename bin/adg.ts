@@ -6,10 +6,11 @@ import {
   selfUpdateCommand,
   parseSelfUpdateArgs,
   SELF_UPDATE_USAGE,
-  selfUpdateSpawnOptions,
+  runSelfUpdateSubprocess,
   formatSelfUpdateStart,
   formatSelfUpdateResult,
   selfUpdateFailureHint,
+  verifySelfUpdate,
 } from "../src/self-update.ts";
 import { checkForUpdate, formatUpdateNotice } from "../src/update-check.ts";
 import { ui } from "../src/render/ui.ts";
@@ -17,7 +18,7 @@ import { CliUsageError, PLUGIN_ALIASES, PLUGIN_COMMANDS, TARGET_ALIASES, TOP_USA
 import { ADAPTER_TARGETS } from "../src/adapters/index.ts";
 import { runPlugins } from "../src/cli/handlers.ts";
 import { getTracer, shutdownTelemetry, sanitizeArgs } from "../src/telemetry.ts";
-import { SpanKind, SpanStatusCode, propagation, context } from "@opentelemetry/api";
+import { SpanKind, SpanStatusCode, propagation, context, type Span } from "@opentelemetry/api";
 import { runSubprocessSync } from "../src/subprocess.ts";
 import { commandOutcome, type CommandOutcome } from "../src/command-outcome.ts";
 
@@ -128,7 +129,7 @@ function runSkills(verb: string | undefined, rest: string[]): CommandOutcome {
     : { ...commandOutcome("failure", "dependency"), exitCode };
 }
 
-function runSelfUpdate(args: string[]): CommandOutcome {
+function runSelfUpdate(args: string[], currentVersion: string, span: Span): CommandOutcome {
   const options = parseSelfUpdateArgs(args);
   if (options.help) {
     console.log(SELF_UPDATE_USAGE);
@@ -139,25 +140,39 @@ function runSelfUpdate(args: string[]): CommandOutcome {
     console.log(`[dry-run] would run: ${command.command} ${command.args.join(" ")}`);
     return commandOutcome("success");
   }
-  // npm's own inherited output is the progress indicator once it starts; this
-  // frames the silent stretch before it and states what is about to happen.
-  process.stderr.write(`${ui.meta(formatSelfUpdateStart(getVersion(), options))}\n`);
+  process.stderr.write(`${ui.meta(formatSelfUpdateStart(currentVersion, options))}\n`);
   const started = Date.now();
-  const r = runSubprocessSync(command.command, command.args, selfUpdateSpawnOptions());
+  const r = runSelfUpdateSubprocess(command.command, command.args, { stdio: ["inherit", "pipe", "inherit"], encoding: "utf8" });
+  if ((r.error || r.status !== 0) && r.stdout) process.stdout.write(r.stdout);
   if (r.error) {
     console.error(`${ui.err("error:")} ${r.error.message}`);
     console.error(ui.meta(selfUpdateFailureHint(options)));
     return commandOutcome("failure", "dependency");
   }
   const exitCode = r.status ?? 1;
-  const elapsed = Date.now() - started;
-  if (exitCode === 0) {
-    process.stderr.write(`${ui.ok(formatSelfUpdateResult(true, elapsed))}\n`);
-    return commandOutcome("success");
+  if (exitCode !== 0) {
+    process.stderr.write(`${ui.err(formatSelfUpdateResult(Date.now() - started))}\n`);
+    console.error(ui.meta(selfUpdateFailureHint(options)));
+    return { ...commandOutcome("failure", "dependency"), exitCode };
   }
-  process.stderr.write(`${ui.err(formatSelfUpdateResult(false, elapsed))}\n`);
-  console.error(ui.meta(selfUpdateFailureHint(options)));
-  return { ...commandOutcome("failure", "dependency"), exitCode };
+
+  const verification = verifySelfUpdate(command.command);
+  span.setAttribute("adg.update.verification", verification.kind);
+  switch (verification.kind) {
+    case "verified":
+      process.stderr.write(`${ui.ok(formatSelfUpdateResult(Date.now() - started, { from: currentVersion, to: verification.version }))}\n`);
+      return commandOutcome("success");
+    case "installed-version-unavailable":
+      console.error(ui.err("npm finished, but the global ADG version could not be read. Check npm's global installation."));
+      break;
+    case "active-version-unavailable":
+      console.error(ui.err(`Installed ADG ${verification.version}, but adg --version could not confirm it. Check that npm's global bin directory is on PATH.`));
+      break;
+    case "version-mismatch":
+      console.error(ui.err(`Installed ADG ${verification.version}, but PATH runs ${verification.activeVersion}. Check your PATH or Node version manager.`));
+      break;
+  }
+  return commandOutcome("partial", "dependency");
 }
 
 /**
@@ -221,9 +236,9 @@ async function main(argv: string[]): Promise<number | void> {
       // socket so it cannot delay process exit).
       const currentVersion = getVersion();
       span.setAttribute("cli.version", currentVersion);
-      const latestVersion = checkForUpdate(currentVersion);
-      if (latestVersion && domain !== "update") {
-        process.stderr.write(formatUpdateNotice(currentVersion, latestVersion));
+      if (domain !== "update") {
+        const latestVersion = checkForUpdate(currentVersion);
+        if (latestVersion) process.stderr.write(formatUpdateNotice(currentVersion, latestVersion));
       }
 
       switch (domain) {
@@ -242,7 +257,7 @@ async function main(argv: string[]): Promise<number | void> {
         case "update":
           span.setAttribute("adg.command.domain", "update");
           if (verb) span.setAttribute("adg.command.verb", verb);
-          outcome = runSelfUpdate([verb, ...rest].filter((x): x is string => x !== undefined));
+          outcome = runSelfUpdate([verb, ...rest].filter((x): x is string => x !== undefined), currentVersion, span);
           break;
         default:
           fail(`unknown domain: ${domain} (expected \`plugins\`, \`skills\`, or \`update\`)`);

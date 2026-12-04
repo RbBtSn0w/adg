@@ -41,13 +41,28 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Exercise each supported Node line, including the exact 22.x and 24.x
-          # minimums. Ubuntu, macOS, and Windows remain compatibility targets.
+          # Exercise the product's lower bound and intervening Node major boundaries.
+          # npm 11 covers runtimes excluded by npm 12's own engines contract.
           - os: ubuntu-latest
             node-version: 22.22.2
           - os: ubuntu-latest
+            node-version: 23.0.0
+            npm-version: 11.17.0
+            packed-cli-only: true
+          - os: ubuntu-latest
+            node-version: 23.11.1
+            npm-version: 11.17.0
+          - os: ubuntu-latest
+            node-version: 24.0.0
+            npm-version: 11.17.0
+          - os: ubuntu-latest
             node-version: 24.15.0
             package-smoke: true
+          - os: ubuntu-latest
+            node-version: 25.0.0
+            npm-version: 11.17.0
+          - os: ubuntu-latest
+            node-version: 26.0.0
           - os: ubuntu-latest
             node-version: 26
           - os: macos-latest
@@ -65,10 +80,12 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
           cache: 'npm'
-      - name: Use npm 12
+      - name: Use npm for this Node version
         shell: bash
+        env:
+          CI_NPM_VERSION: ${{ matrix.npm-version || '12.2.2' }}
         run: |
-          npm install --prefix "$RUNNER_TEMP/release-npm" --ignore-scripts --no-audit --no-fund npm@12.2.2
+          npm install --prefix "$RUNNER_TEMP/release-npm" --ignore-scripts --no-audit --no-fund "npm@$CI_NPM_VERSION"
           echo "$RUNNER_TEMP/release-npm/node_modules/.bin" >> "$GITHUB_PATH"
       - name: Show selected Node and npm
         run: |
@@ -116,11 +133,31 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
       - run: npm test
-      - name: Verify packed CLI
-        if: matrix.package-smoke == true
+        if: matrix.packed-cli-only != true
+      - name: Use release Node for the compatibility archive
+        if: matrix.packed-cli-only == true
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .github/actions/release-toolchain/node-version
+          package-manager-cache: false
+      - name: Pack CLI
+        if: matrix.package-smoke == true || matrix.packed-cli-only == true
         run: |
+          export PATH="$RUNNER_TEMP/release-npm/node_modules/.bin:$PATH"
           mkdir -p "$RUNNER_TEMP/packed"
           npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/packed"
+      - name: Restore Node version under test
+        if: matrix.packed-cli-only == true
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ matrix.node-version }}
+          package-manager-cache: false
+      - name: Verify packed CLI
+        if: matrix.package-smoke == true || matrix.packed-cli-only == true
+        env:
+          NPM_CONFIG_ENGINE_STRICT: 'true'
+        run: |
+          export PATH="$RUNNER_TEMP/release-npm/node_modules/.bin:$PATH"
           npm run test:package -- "$RUNNER_TEMP"/packed/*.tgz
       - run: npm run check:vendor-upstream
         if: matrix.package-smoke == true
