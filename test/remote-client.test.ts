@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, rmSync, existsSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, existsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as tar from "tar";
@@ -128,7 +128,7 @@ test("materializeSource delegates to runner when offline runner is injected", as
   }
 });
 
-test("materializeSource extracts tarball directly via stream pipeline", async () => {
+test("materializeSource extracts a streamed tarball and strips its root directory", async () => {
   const dest = mkdtempSync(join(tmpdir(), "adg-test-tar-"));
   const staging = mkdtempSync(join(tmpdir(), "adg-test-staging-"));
   const origFetch = globalThis.fetch;
@@ -138,17 +138,9 @@ test("materializeSource extracts tarball directly via stream pipeline", async ()
     const innerDir = join(staging, "repo-root");
     mkdirSync(innerDir);
     writeFileSync(join(innerDir, "manifest.json"), JSON.stringify({ name: "streamed-plugin" }));
-    const tarballBuffer = await tar.create(
-      {
-        gzip: true,
-        cwd: staging,
-      },
-      ["repo-root"],
-    ).concat();
-
     globalThis.fetch = async (url) => {
       if (String(url).includes("tarball/HEAD")) {
-        return new Response(tarballBuffer, {
+        return new Response(tar.create({ gzip: true, cwd: staging }, ["repo-root"]), {
           status: 200,
           headers: {
             "content-type": "application/x-gzip",
@@ -173,7 +165,7 @@ test("materializeSource extracts tarball directly via stream pipeline", async ()
 
     assert.equal(result.transport, "tarball");
     assert.equal(result.resolvedRevision, "1234567890abcdef1234567890abcdef12345678");
-    assert.equal(existsSync(join(dest, "manifest.json")), true);
+    assert.deepEqual(JSON.parse(readFileSync(join(dest, "manifest.json"), "utf8")), { name: "streamed-plugin" });
   } finally {
     globalThis.fetch = origFetch;
     rmSync(dest, { recursive: true, force: true });

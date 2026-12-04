@@ -1,5 +1,3 @@
-import { Readable } from "node:stream";
-import { pipeline } from "node:stream/promises";
 import * as tar from "tar";
 import { readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -271,10 +269,7 @@ export async function materializeSource(
       });
 
       if (response.ok && response.body) {
-        await pipeline(
-          Readable.fromWeb(response.body as Parameters<typeof Readable.fromWeb>[0]),
-          tar.x({ cwd: destDir, strip: 1 }),
-        );
+        await tar.extract({ input: response.body, cwd: destDir, strip: 1 });
 
         let resolvedRevision = opts.resolvedRevision;
         if (!resolvedRevision) {
