@@ -59,7 +59,7 @@
     "@vercel/detect-agent": "^1.2.5",
     "picocolors": "^1.1.1",
     "simple-git": "^4.0.2",
-    "tar": "^7.5.20",
+    "tar": "^8.0.2",
     "xdg-basedir": "^5.1.0",
     "yaml": "^2.9.1"
   },
