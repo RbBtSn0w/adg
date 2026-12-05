@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { create as createTar } from "tar";
 import { spawnAdg } from "./sandbox-helpers.mjs";
 
@@ -19,7 +19,7 @@ import {
   SELF_UPDATE_USAGE,
 } from "../src/self-update.ts";
 
-function runUpdateFixture({ activeVersion = "1.0.4", installStatus = 0 } = {}, args = ["update"]) {
+function runUpdateFixture({ activeVersion = "1.0.4", installStatus = 0, listingStatus = 0 } = {}, args = ["update"]) {
   const root = mkdtempSync(join(tmpdir(), "adg-self-update-test-"));
   try {
     const fixture = join(root, "fixture.mjs");
@@ -38,7 +38,14 @@ function runUpdateFixture({ activeVersion = "1.0.4", installStatus = 0 } = {}, a
         console.error("npm warn example package warning");
         process.exitCode = Number(process.env.ADG_TEST_INSTALL_STATUS);
       } else if (args[0] === "ls") {
-        console.log(JSON.stringify({ dependencies: { "@rbbtsn0w/adg": { version: "1.0.4" } } }));
+        const status = Number(process.env.ADG_TEST_LISTING_STATUS);
+        const listing = { dependencies: { "@rbbtsn0w/adg": { version: "1.0.4" } } };
+        if (status) {
+          listing.error = { code: "ELSPROBLEMS" };
+          console.error("npm error code ELSPROBLEMS");
+        }
+        console.log(JSON.stringify(listing));
+        process.exitCode = status;
       } else process.exitCode = 2;
     `);
     for (const program of ["npm", "adg"]) {
@@ -59,6 +66,7 @@ function runUpdateFixture({ activeVersion = "1.0.4", installStatus = 0 } = {}, a
         DISABLE_TELEMETRY: "1",
         ADG_TEST_ACTIVE_VERSION: activeVersion,
         ADG_TEST_INSTALL_STATUS: String(installStatus),
+        ADG_TEST_LISTING_STATUS: String(listingStatus),
         ADG_TEST_NODE: process.execPath,
         ADG_TEST_FIXTURE: fixture,
         ADG_TEST_CALLS: calls,
@@ -101,12 +109,13 @@ test("adg update verifies the executable installed by real npm", { timeout: 45_0
     await createTar({ cwd: root, file: archive, gzip: true }, ["package"]);
 
     const pathKey = Object.keys(process.env).find(key => key.toUpperCase() === "PATH") ?? "PATH";
+    const npmBinDir = process.env.npm_execpath ? dirname(process.env.npm_execpath) : undefined;
     const { result } = spawnAdg(["update", "--tag", `file:${archive}`], {
       cwd: root,
       isolationRoot: root,
       timeout: 30_000,
       env: {
-        [pathKey]: `${binDir}${delimiter}${process.env[pathKey] ?? ""}`,
+        [pathKey]: [binDir, npmBinDir, process.env[pathKey]].filter(Boolean).join(delimiter),
         DISABLE_TELEMETRY: "1",
         ADG_TEST_VERSION_CHECK: calls,
         npm_config_prefix: prefix,
@@ -123,6 +132,14 @@ test("adg update verifies the executable installed by real npm", { timeout: 45_0
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("adg update verifies a valid npm listing even when npm reports dependency problems", () => {
+  const { result, commands } = runUpdateFixture({ listingStatus: 1 });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(commands.at(-1), ["adg", "--version"]);
+  assert.match(result.stderr, /npm error code ELSPROBLEMS/);
+  assert.match(result.stderr, /Updated ADG .* → 1\.0\.4/);
 });
 
 test("adg update reports PATH shadowing after npm installs the target", () => {

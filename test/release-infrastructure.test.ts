@@ -57,6 +57,8 @@ test("product CI covers each Node runtime boundary with an appropriate npm, inde
   assert.equal(productTest.if, "matrix.packed-cli-only != true");
   const packedCli = jobs.test.steps.find((step: { name?: string }) => step.name === "Verify packed CLI");
   assert.equal(packedCli.if, "matrix.package-smoke == true || matrix.packed-cli-only == true");
+  assert.match(packedCli.run, /node scripts\/check-package-smoke\.mjs /);
+  assert.doesNotMatch(packedCli.run, /npm run/);
   const productNpm = jobs.test.steps.find((step: { env?: Record<string, string> }) => step.env?.CI_NPM_VERSION);
   assert.match(productNpm.env.CI_NPM_VERSION, /matrix\.npm-version \|\| '12\.2\.2'/);
   assert.match(productNpm.run, /"npm@\$CI_NPM_VERSION"/);

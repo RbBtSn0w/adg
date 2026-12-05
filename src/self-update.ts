@@ -134,8 +134,9 @@ export function verifySelfUpdate(npm: string): SelfUpdateVerification {
     timeout: 15_000,
   };
   const list = runSelfUpdateSubprocess(npm, ["ls", "--global", "--depth=0", "--json", PACKAGE_NAME], options);
-  if (list.status !== 0 || list.error) return { kind: "installed-version-unavailable" };
+  if (list.error || list.status === null) return { kind: "installed-version-unavailable" };
 
+  // npm can report dependency problems with a usable package tree on stdout.
   let version: unknown;
   try {
     const listing = JSON.parse(list.stdout) as { dependencies?: Record<string, { version?: unknown }> } | null;

@@ -158,7 +158,8 @@ jobs:
           NPM_CONFIG_ENGINE_STRICT: 'true'
         run: |
           export PATH="$RUNNER_TEMP/release-npm/node_modules/.bin:$PATH"
-          npm run test:package -- "$RUNNER_TEMP"/packed/*.tgz
+          npm --version
+          node scripts/check-package-smoke.mjs "$RUNNER_TEMP"/packed/*.tgz
       - run: npm run check:vendor-upstream
         if: matrix.package-smoke == true
 
