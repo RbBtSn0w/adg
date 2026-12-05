@@ -55,6 +55,7 @@ test("product CI covers each Node runtime boundary with an appropriate npm, inde
   assert.deepEqual(matrix.filter(entry => entry["packed-cli-only"]).map(entry => entry["node-version"]), ["23.0.0"]);
   const productTest = jobs.test.steps.find((step: { run?: string }) => step.run === "npm test");
   assert.equal(productTest.if, "matrix.packed-cli-only != true");
+  assert.equal(productTest.env.ADG_TEST_NPM_BIN_DIR, "${{ runner.temp }}/release-npm/node_modules/.bin");
   const packedCli = jobs.test.steps.find((step: { name?: string }) => step.name === "Verify packed CLI");
   assert.equal(packedCli.if, "matrix.package-smoke == true || matrix.packed-cli-only == true");
   assert.match(packedCli.run, /node scripts\/check-package-smoke\.mjs /);

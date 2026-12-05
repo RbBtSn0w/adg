@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join } from "node:path";
+import { delimiter, join, normalize } from "node:path";
 import { create as createTar } from "tar";
 import { spawnAdg } from "./sandbox-helpers.mjs";
 
@@ -109,13 +109,13 @@ test("adg update verifies the executable installed by real npm", { timeout: 45_0
     await createTar({ cwd: root, file: archive, gzip: true }, ["package"]);
 
     const pathKey = Object.keys(process.env).find(key => key.toUpperCase() === "PATH") ?? "PATH";
-    const npmBinDir = process.env.npm_execpath ? dirname(process.env.npm_execpath) : undefined;
+    const npmBinDir = process.env.ADG_TEST_NPM_BIN_DIR;
     const { result } = spawnAdg(["update", "--tag", `file:${archive}`], {
       cwd: root,
       isolationRoot: root,
       timeout: 30_000,
       env: {
-        [pathKey]: [binDir, npmBinDir, process.env[pathKey]].filter(Boolean).join(delimiter),
+        [pathKey]: [binDir, npmBinDir && normalize(npmBinDir), process.env[pathKey]].filter(Boolean).join(delimiter),
         DISABLE_TELEMETRY: "1",
         ADG_TEST_VERSION_CHECK: calls,
         npm_config_prefix: prefix,

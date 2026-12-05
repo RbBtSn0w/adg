@@ -134,6 +134,8 @@ jobs:
       - run: npm run build
       - run: npm test
         if: matrix.packed-cli-only != true
+        env:
+          ADG_TEST_NPM_BIN_DIR: ${{ runner.temp }}/release-npm/node_modules/.bin
       - name: Use release Node for the compatibility archive
         if: matrix.packed-cli-only == true
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
