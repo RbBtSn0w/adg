@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { prepareMigrationTransaction, publishMigrationTransaction, discoverPendingMigrations } from '../src/migration-transaction.ts';
@@ -260,7 +260,7 @@ test('completed receipt survives deletion of the original lexical store alias', 
     symlinkSync(f.live, alias, 'dir');
     const journal = await prepareMigrationTransaction({ pluginsDir: alias, source: '(local)', revision: 'fixed', prepared: [{ name: 'next', dir: f.stage, entry: f.entry }], retire: [], scope: 'project' });
     assert.equal((await publishMigrationTransaction(journal)).complete, true);
-    rmSync(alias);
+    unlinkSync(alias);
     assert.deepEqual(discoverPendingMigrations(f.live), []);
     assert.equal((await publishMigrationTransaction(journal)).complete, true);
   } finally { rmSync(f.root, { recursive: true, force: true }); }
@@ -615,7 +615,7 @@ for (const enabled of [true, false]) {
       const journal = await prepareMigrationTransaction({ pluginsDir: alias, source: '(local)', revision: 'fixed', prepared: [{ name: 'next', dir: f.stage, entry: f.entry }], retire: ['old'], scope: 'project', targets: [agent], successors: [{ name: 'next', predecessors: ['old'] }] });
       assert.equal((await publishMigrationTransaction(journal, { targets: [agent] })).complete, true);
       assert.equal(state(alias).has('old'), false); assert.equal(state(alias).get('next') ?? false, enabled); assert.equal(activations, enabled ? 1 : 0);
-      rmSync(alias); assert.deepEqual(discoverPendingMigrations(f.live), []); assert.equal((await publishMigrationTransaction(journal, { targets: [agent] })).complete, true);
+      unlinkSync(alias); assert.deepEqual(discoverPendingMigrations(f.live), []); assert.equal((await publishMigrationTransaction(journal, { targets: [agent] })).complete, true);
     } finally { rmSync(f.root, { recursive: true, force: true }); }
   });
 }
@@ -687,14 +687,14 @@ for (const [parentAlias, legacy] of [[false, false], [true, false], [false, true
       if (legacy) {
         const receipt = JSON.parse(readFileSync(journal, 'utf8')); delete receipt.namespaceAliases; writeFileSync(journal, JSON.stringify(receipt));
       }
-      rmSync(link); contexts.length = 0;
+      unlinkSync(link); contexts.length = 0;
       assert.equal(discoverPendingMigrations(f.live)[0]?.journalPath, journal);
       assert.equal(existsSync(link), false, 'Discovery must not restore paths');
       assert.equal((await publishMigrationTransaction(journal, { targets: [agent] })).complete, true);
       assert.equal(realpathSync(lexical), realpathSync(f.live)); assert.ok(contexts.length > 0);
       assert.ok(contexts.every(path => path === lexical)); assert.deepEqual([...native], [['next', true]]);
       assert.ok(JSON.parse(readFileSync(join(f.live, '.plugin-lock.json'), 'utf8')).plugins.unrelated);
-    } finally { rmSync(link, { force: true }); rmSync(f.root, { recursive: true, force: true }); }
+    } finally { rmSync(f.root, { recursive: true, force: true }); }
   });
 }
 
@@ -706,7 +706,7 @@ test('pending transaction rejects a lexical alias repointed to another store', a
       activate: () => { throw new Error('Must not mutate foreign store'); }, refresh: () => { throw new Error('Must not refresh'); }, deactivate: () => { throw new Error('Must not retire'); } };
     const journal = await prepareMigrationTransaction({ pluginsDir: link, source: '(local)', revision: 'fixed', prepared: [{ name: 'next', dir: f.stage, entry: f.entry }], retire: [], scope: 'project', targets: [agent] });
     assert.equal((await publishMigrationTransaction(journal, { targets: [] })).complete, false);
-    rmSync(link); symlinkSync(foreign, link, 'dir');
+    unlinkSync(link); symlinkSync(foreign, link, 'dir');
     assert.throws(() => discoverPendingMigrations(f.live), /identity mismatch/);
     await assert.rejects(publishMigrationTransaction(journal, { targets: [agent] }), /identity mismatch/);
     assert.deepEqual((await import('node:fs')).readdirSync(foreign), ['sentinel']); assert.equal(readFileSync(join(foreign, 'sentinel'), 'utf8'), 'unchanged');
@@ -719,7 +719,7 @@ test('pending alias recovery refuses a replaced parent directory', async () => {
   mkdirSync(parent); const link = join(parent, 'alias'); symlinkSync(f.live, link, 'dir');
   try {
     const journal = await prepareMigrationTransaction({ pluginsDir: link, source: '(local)', revision: 'fixed', prepared: [{ name: 'next', dir: f.stage, entry: f.entry }], retire: [], scope: 'project' });
-    rmSync(link); renameSync(parent, join(f.root, 'previous-parent')); mkdirSync(parent);
+    unlinkSync(link); renameSync(parent, join(f.root, 'previous-parent')); mkdirSync(parent);
     assert.throws(() => discoverPendingMigrations(f.live), /parent identity mismatch/);
     await assert.rejects(publishMigrationTransaction(journal), /parent identity mismatch/);
     assert.equal(existsSync(link), false);

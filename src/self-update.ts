@@ -1,4 +1,6 @@
+import type { SpawnSyncOptionsWithStringEncoding } from "node:child_process";
 import { prereleaseChannel } from "./semver.ts";
+import { runSubprocessSync } from "./subprocess.ts";
 
 export const PACKAGE_NAME = "@rbbtsn0w/adg";
 
@@ -83,30 +85,75 @@ export function selfUpdateCommand(
 ): { command: string; args: string[] } {
   return {
     command: npmBin,
-    args: ["install", "-g", `${PACKAGE_NAME}@${selfUpdateTarget(target)}`],
+    args: ["install", "-g", `${PACKAGE_NAME}@${selfUpdateTarget(target)}`, "--no-fund"],
   };
 }
 
-export function selfUpdateSpawnOptions(platform: NodeJS.Platform = process.platform): { stdio: "inherit"; shell: boolean } {
-  return { stdio: "inherit", shell: platform === "win32" };
+export function selfUpdateInvocation(command: string, args: string[], platform: NodeJS.Platform = process.platform) {
+  if (platform !== "win32") return { command, args, windowsVerbatimArguments: false };
+
+  // Windows npm and ADG are .cmd shims. Pass one quoted command line to cmd.exe.
+  if (args.some(arg => /["%\r\n]/.test(arg))) {
+    throw new Error("The version or dist-tag contains characters unsupported by the Windows command shell.");
+  }
+  const line = [command, ...args.map(arg => `"${arg}"`)].join(" ");
+  return { command: "cmd.exe", args: ["/d", "/s", "/v:off", "/c", line], windowsVerbatimArguments: true };
 }
 
-/**
- * The line printed before npm is spawned. `npm install -g` is silent for several
- * seconds, so without this the command that is *named* "update" shows nothing at
- * all until npm's summary block appears.
- */
+export function runSelfUpdateSubprocess(command: string, args: string[], options: SpawnSyncOptionsWithStringEncoding) {
+  const invocation = selfUpdateInvocation(command, args);
+  return runSubprocessSync(invocation.command, invocation.args, {
+    ...options,
+    windowsVerbatimArguments: invocation.windowsVerbatimArguments,
+  }, { captureArgs: !invocation.windowsVerbatimArguments });
+}
+
 export function formatSelfUpdateStart(currentVersion: string, target: SelfUpdateTargetInput): string {
-  const { command, args } = selfUpdateCommand(target);
-  return `adg ${currentVersion} → installing ${selfUpdateTarget(target)} (${command} ${args.join(" ")})`;
+  return `Updating ADG ${currentVersion} from ${selfUpdateTarget(target)}…`;
 }
 
-/** Closing line for a self-update run. */
-export function formatSelfUpdateResult(ok: boolean, elapsedMs: number): string {
+export function formatSelfUpdateResult(elapsedMs: number, update?: { from: string; to: string }): string {
   const seconds = `${(elapsedMs / 1000).toFixed(1)}s`;
-  return ok
-    ? `updated · ${seconds} — run \`adg --version\` to confirm`
-    : `update failed · ${seconds}`;
+  if (!update) return `update failed · ${seconds}`;
+  if (update.from === update.to) return `ADG ${update.to} is active · ${seconds}`;
+  return `Updated ADG ${update.from} → ${update.to} · ${seconds}`;
+}
+
+type SelfUpdateVerification =
+  | { kind: "verified"; version: string }
+  | { kind: "installed-version-unavailable" }
+  | { kind: "active-version-unavailable"; version: string }
+  | { kind: "version-mismatch"; version: string; activeVersion: string };
+
+const VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+
+export function verifySelfUpdate(npm: string): SelfUpdateVerification {
+  const options: SpawnSyncOptionsWithStringEncoding = {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "inherit"],
+    timeout: 15_000,
+  };
+  const list = runSelfUpdateSubprocess(npm, ["ls", "--global", "--depth=0", "--json", PACKAGE_NAME], options);
+  if (list.error || list.status === null) return { kind: "installed-version-unavailable" };
+
+  // npm can report dependency problems with a usable package tree on stdout.
+  let version: unknown;
+  try {
+    const listing = JSON.parse(list.stdout) as { dependencies?: Record<string, { version?: unknown }> } | null;
+    version = listing?.dependencies?.[PACKAGE_NAME]?.version;
+  } catch {
+    return { kind: "installed-version-unavailable" };
+  }
+  if (typeof version !== "string" || !VERSION.test(version)) return { kind: "installed-version-unavailable" };
+
+  const active = runSelfUpdateSubprocess("adg", ["--version"], options);
+  const activeVersion = active.stdout?.trim();
+  if (active.status !== 0 || active.error || !activeVersion || !VERSION.test(activeVersion)) {
+    return { kind: "active-version-unavailable", version };
+  }
+  return activeVersion === version
+    ? { kind: "verified", version }
+    : { kind: "version-mismatch", version, activeVersion };
 }
 
 /** Actionable next step when npm could not be launched or exited non-zero. */

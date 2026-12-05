@@ -26,11 +26,13 @@ change declarations. Direct pushes to main are not part of the contribution flow
 5. Open a **Pull Request with base branch `main`** and fill in the PR template.
 6. Wait for CI and code review. A maintainer merges once both pass.
 
-CI uses npm 12.2.2 in every lane. Ubuntu covers the exact Node 22.22.2 and
-24.15.0 minimums plus Node 26; macOS and Windows cover current Node 24 and 26.
-The Windows lanes guard path separators and shell quoting. All lanes run frozen
-installation, dependency checks, typecheck, build and tests; the canonical Ubuntu
-Node 24.15.0 lane also runs the production audit and packed CLI checks.
+Product CI tests Node 22.22.2 and the Node 23, 24, 25, and 26 major boundaries on
+Ubuntu. Node 23.0.0 installs and verifies an archive packed using the release
+Node version. Node 23.11.1 runs the source test suite that uses newer Node module
+hooks. Both Node 23 lanes and the Node 24.0.0 and 25.0.0 lanes use npm 11.17.0.
+macOS and Windows cover current Node 24 and 26. The Windows lanes guard path
+separators and shell quoting.
+Ubuntu Node 24.15.0 also runs the production audit and packed CLI checks.
 
 ## Test conventions
 

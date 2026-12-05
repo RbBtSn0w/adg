@@ -49,19 +49,20 @@ test("normal CLI output stays concise, verbose exposes details and JSON suppress
 test("JSON update retains deferred candidates independently of explicit exclusions", async () => {
   const { registerHooks } = await import("node:module");
   const marketplaceURL = new URL("../src/commands/marketplace.ts", import.meta.url).href;
+  const stubURL = `data:text/javascript,${encodeURIComponent(`
+    export async function updatePlugins() { return {
+      remote: [{source:"example/public", updated:[], unchanged:["installed"], deleted:[], available:[],
+        deferredRecovery:["design:unknown"], notRestored:["design:excluded"]}],
+      local:{results:[],missing:[]}, agents:[]
+    }; }
+    export const marketplaceList = () => [];
+    export const marketplaceRemove = () => {throw new Error("unexpected mutation")};
+    export const marketplaceSync = () => {throw new Error("unexpected mutation")};
+  `)}`;
   const hooks = registerHooks({
-    load(url, context, nextLoad) {
-      if (url !== marketplaceURL) return nextLoad(url, context);
-      return { format: "module", shortCircuit: true, source: `
-        export async function updatePlugins() { return {
-          remote: [{source:"example/public", updated:[], unchanged:["installed"], deleted:[], available:[],
-            deferredRecovery:["design:unknown"], notRestored:["design:excluded"]}],
-          local:{results:[],missing:[]}, agents:[]
-        }; }
-        export const marketplaceList = () => [];
-        export const marketplaceRemove = () => {throw new Error("unexpected mutation")};
-        export const marketplaceSync = () => {throw new Error("unexpected mutation")};
-      ` };
+    resolve(specifier, context, nextResolve) {
+      const resolved = nextResolve(specifier, context);
+      return resolved.url === marketplaceURL ? { url: stubURL, shortCircuit: true } : resolved;
     },
   });
   let runPlugins: typeof import("../src/cli/handlers.ts").runPlugins;

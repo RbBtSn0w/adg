@@ -357,18 +357,17 @@ shared budget without creating another request intent or publishing again.
 Finalization checks complete payload, remote identity and channel observations;
 it cannot declare delivery from the receipt status alone.
 
-## Node support and CI package manager
+## Product runtime and release toolchain
 
-The supported runtime range is `^22.22.2 || ^24.15.0 || >=26`, aligned with the
-selected npm 12.2.2 toolchain. Node 22.18, Node 23 and Node 25 are no longer
-supported. This compatibility change is recorded as breaking release metadata;
-semantic-release remains responsible for the next version. Existing releases
-retain their original runtime declarations.
+The CLI requires Node.js 22.22.2 or later. Product CI exercises each intervening
+major-version boundary. It checks the packed ADG on Node 23.0.0 and runs the
+source suite on Node 23.11.1. Both Node 23 lanes and the Node 24.0.0 and 25.0.0
+lanes select npm 11.17.0 because npm 12's own engine range excludes those versions.
 
-All CI matrix entries, PR commit validation and release jobs select npm 12.2.2
-from a runner-temporary installation. The matrix covers exact Node 22.22.2 and
-24.15.0 minimums plus Node 26, with current Node 24/26 on macOS and Windows.
-No old-runtime package-manager exception remains.
+The publisher selects exact Node and npm versions from the pins in
+`.github/actions/release-toolchain/`. The release-toolchain CI job exercises the
+same launcher and frozen dependency installation. PR commit validation and
+preview jobs continue to select npm 12.2.2.
 
 ## Pipeline capability configuration
 

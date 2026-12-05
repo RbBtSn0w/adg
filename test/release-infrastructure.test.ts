@@ -33,24 +33,48 @@ test("configured semantic-release plugins render notes and preserve release clas
   assert.equal(release, "minor");
 });
 
-test("CI covers the minimum Node runtime and repository release gates", () => {
+test("product CI covers each Node runtime boundary with an appropriate npm, independently of release tooling", () => {
   const workflow = readFileSync(resolve(".github/workflows/ci.yml"), "utf8");
   const pkg = JSON.parse(readFileSync(resolve("package.json"), "utf8")) as { scripts?: Record<string, string>; engines: { node: string } };
-  assert.equal(pkg.engines.node, "^22.22.2 || ^24.15.0 || >=26");
+  assert.equal(pkg.engines.node, ">=22.22.2");
   const lock = JSON.parse(readFileSync(resolve("package-lock.json"), "utf8"));
   assert.equal(lock.packages[""].engines.node, pkg.engines.node);
   const jobs = YAML.parse(workflow).jobs;
-  const versions = jobs.test.strategy.matrix.include.map((entry: { "node-version": string | number }) => String(entry["node-version"]));
-  assert.ok(versions.includes("22.22.2"));
-  assert.ok(versions.includes("24.15.0"));
-  assert.ok(versions.every((version: string) => ["22.22.2", "24.15.0", "24", "26"].includes(version)));
+  const matrix = jobs.test.strategy.matrix.include as Array<{
+    "node-version": string | number;
+    "npm-version"?: string;
+    "packed-cli-only"?: boolean;
+  }>;
+  const versions = new Map(matrix.map(entry => [String(entry["node-version"]), entry]));
+  for (const version of ["22.22.2", "23.0.0", "23.11.1", "24.0.0", "24.15.0", "25.0.0", "26.0.0", "26"]) {
+    assert.ok(versions.has(version), `product CI must exercise Node ${version}`);
+  }
+  for (const version of ["23.0.0", "23.11.1", "24.0.0", "25.0.0"]) {
+    assert.equal(versions.get(version)?.["npm-version"], "11.17.0");
+  }
+  assert.deepEqual(matrix.filter(entry => entry["packed-cli-only"]).map(entry => entry["node-version"]), ["23.0.0"]);
+  const productTest = jobs.test.steps.find((step: { run?: string }) => step.run === "npm test");
+  assert.equal(productTest.if, "matrix.packed-cli-only != true");
+  assert.equal(productTest.env.ADG_TEST_NPM_BIN_DIR, "${{ runner.temp }}/release-npm/node_modules/.bin");
+  const packedCli = jobs.test.steps.find((step: { name?: string }) => step.name === "Verify packed CLI");
+  assert.equal(packedCli.if, "matrix.package-smoke == true || matrix.packed-cli-only == true");
+  assert.match(packedCli.run, /node scripts\/check-package-smoke\.mjs /);
+  assert.doesNotMatch(packedCli.run, /npm run/);
+  const productNpm = jobs.test.steps.find((step: { env?: Record<string, string> }) => step.env?.CI_NPM_VERSION);
+  assert.match(productNpm.env.CI_NPM_VERSION, /matrix\.npm-version \|\| '12\.2\.2'/);
+  assert.match(productNpm.run, /"npm@\$CI_NPM_VERSION"/);
+  const pack = jobs.test.steps.findIndex((step: { name?: string }) => step.name === "Pack CLI");
+  assert.ok(pack > 0);
+  assert.equal(jobs.test.steps[pack - 1].with["node-version-file"], ".github/actions/release-toolchain/node-version");
+  assert.equal(jobs.test.steps[pack + 1].with["node-version"], "${{ matrix.node-version }}");
   for (const file of [".github/workflows/ci.yml", ".github/workflows/pr-commit-semantics.yml"]) {
     const definition = YAML.parse(readFileSync(file, "utf8"));
-    for (const job of Object.values(definition.jobs) as Array<{ steps: Array<{ uses?: string; run?: string; if?: string }> }>) {
+    for (const [name, job] of Object.entries(definition.jobs) as Array<[string, { steps: Array<{ uses?: string; run?: string; if?: string }> }]>) {
+      if (file === ".github/workflows/ci.yml" && name === "test") continue;
       if (!job.steps.some(step => step.uses?.startsWith("actions/setup-node@"))) continue;
       const bootstrap = job.steps.find(step => step.run?.includes("npm@12.2.2"));
       assert.ok(bootstrap, `${file} must select npm 12`);
-      assert.equal(bootstrap.if, undefined, "all CI matrix entries use npm 12");
+      assert.equal(bootstrap.if, undefined, "release-adjacent jobs always select pinned npm 12");
       assert.match(bootstrap.run!, /--prefix "\$RUNNER_TEMP\/release-npm"/);
     }
   }
