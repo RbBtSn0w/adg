@@ -47,9 +47,14 @@ When npm confirms the version,
 the Conversation panel includes
 `npx @rbbtsn0w/adg@<version>`,
 `adg update --tag <version>`, and `npm install -g @rbbtsn0w/adg@<version>`.
-Use `adg update --dev` to follow the moving `next` tag and an exact version to
-test a particular PR revision. For a GitHub Packages-only preview, the
-card's temporary npm config routes the `@rbbtsn0w` scope to GitHub Packages.
+Use `adg update --dev` (or `adg update -d`) to follow the configured registry's
+shared `next` tag. The CLI resolves the tag before installing and pins the
+resolved version. If your running stable version is newer than that preview,
+the command leaves your installation alone. When switching between prereleases,
+the CLI compares their major, minor, and patch versions so you can move between
+PR builds with the same base version. Use the exact version from the PR card to
+test a particular revision, including an older build. For a GitHub Packages-only
+preview, the card's temporary npm config routes the `@rbbtsn0w` scope to GitHub Packages.
 Dependencies outside that scope use npmjs.
 
 On npmjs.com, add `pr-preview-publish.yml` as a GitHub Actions trusted publisher

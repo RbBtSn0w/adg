@@ -10,6 +10,8 @@ import {
   formatSelfUpdateStart,
   formatSelfUpdateResult,
   selfUpdateFailureHint,
+  resolveDevUpdate,
+  PACKAGE_NAME,
   verifySelfUpdate,
 } from "../src/self-update.ts";
 import { checkForUpdate, formatUpdateNotice } from "../src/update-check.ts";
@@ -135,28 +137,48 @@ function runSelfUpdate(args: string[], currentVersion: string, span: Span): Comm
     console.log(SELF_UPDATE_USAGE);
     return commandOutcome("success");
   }
-  const command = selfUpdateCommand(options);
+  let command = selfUpdateCommand(options);
+  const followsDevChannel = options.dev && !options.tag;
   if (options.dryRun) {
-    console.log(`[dry-run] would run: ${command.command} ${command.args.join(" ")}`);
+    console.log(followsDevChannel
+      ? `[dry-run] would resolve ${PACKAGE_NAME}@next and install the exact version if it passes the version check.`
+      : `[dry-run] would run: ${command.command} ${command.args.join(" ")}`);
     return commandOutcome("success");
   }
-  process.stderr.write(`${ui.meta(formatSelfUpdateStart(currentVersion, options))}\n`);
+
   const started = Date.now();
+  let target = options;
+  if (followsDevChannel) {
+    process.stderr.write(`${ui.meta("Checking npm's next tag…")}\n`);
+    const preview = resolveDevUpdate(command.command, currentVersion);
+    span.setAttribute("adg.update.preview_resolution", preview.kind);
+    if (preview.kind !== "resolved") {
+      console.error(ui.err(preview.kind === "older"
+        ? `npm's next points to ADG ${preview.version}, which is older than ${currentVersion}.`
+        : "Could not resolve npm's next tag to an ADG version."));
+      console.error(ui.meta("Use the PR's preview card to install a specific build."));
+      return commandOutcome("failure", "dependency");
+    }
+    target = { ...options, tag: preview.version };
+    command = selfUpdateCommand(target, command.command);
+  }
+
+  process.stderr.write(`${ui.meta(formatSelfUpdateStart(currentVersion, target))}\n`);
   const r = runSelfUpdateSubprocess(command.command, command.args, { stdio: ["inherit", "pipe", "inherit"], encoding: "utf8" });
   if ((r.error || r.status !== 0) && r.stdout) process.stdout.write(r.stdout);
   if (r.error) {
     console.error(`${ui.err("error:")} ${r.error.message}`);
-    console.error(ui.meta(selfUpdateFailureHint(options)));
+    console.error(ui.meta(selfUpdateFailureHint(target)));
     return commandOutcome("failure", "dependency");
   }
   const exitCode = r.status ?? 1;
   if (exitCode !== 0) {
     process.stderr.write(`${ui.err(formatSelfUpdateResult(Date.now() - started))}\n`);
-    console.error(ui.meta(selfUpdateFailureHint(options)));
+    console.error(ui.meta(selfUpdateFailureHint(target)));
     return { ...commandOutcome("failure", "dependency"), exitCode };
   }
 
-  const verification = verifySelfUpdate(command.command);
+  const verification = verifySelfUpdate(command.command, followsDevChannel ? target.tag : undefined);
   span.setAttribute("adg.update.verification", verification.kind);
   switch (verification.kind) {
     case "verified":
@@ -164,6 +186,9 @@ function runSelfUpdate(args: string[], currentVersion: string, span: Span): Comm
       return commandOutcome("success");
     case "installed-version-unavailable":
       console.error(ui.err("npm finished, but the global ADG version could not be read. Check npm's global installation."));
+      break;
+    case "unexpected-version":
+      console.error(ui.err(`npm reports ADG ${verification.version} after installing selected preview ${verification.expectedVersion}. Check npm's global installation.`));
       break;
     case "active-version-unavailable":
       console.error(ui.err(`Installed ADG ${verification.version}, but adg --version could not confirm it. Check that npm's global bin directory is on PATH.`));

@@ -47,6 +47,7 @@ test("product activity counts actual commands, excluding help and previews", () 
     ["skills", "ls"],
     ["skill", "use", "example"],
     ["update", "--dev"],
+    ["update", "-d"],
   ];
   const nonOperations = [
     ["plugins"],
@@ -58,6 +59,7 @@ test("product activity counts actual commands, excluding help and previews", () 
     ["skills", "update", "--help"],
     ["skills", "unknown"],
     ["update", "--dry-run"],
+    ["update", "-d", "--dry-run"],
     ["update", "--help"],
     ["update", "--tag"],
   ];
