@@ -42,7 +42,7 @@ export const FLAGS: Record<string, FlagSpec> = {
   description: { type: "string", hint: "<text>", help: "plugin description" },
   author: { type: "string", hint: "<name>", help: "plugin author" },
   type: { type: "string", hint: "plugin|marketplace|all", help: "init: which .agents/ artifact to scaffold (default plugin)" },
-  skill: { type: "string", short: "s", multiple: true, hint: "<name>", help: "skill name (init: seed one · add: limit to these)" },
+  skill: { type: "string", short: "s", multiple: true, hint: "<name>", help: "skill name" },
   replace: { type: "string", hint: "<name>", help: "replace this selected skill with the named skill" },
   yes: { type: "boolean", short: "y", help: "confirm the specified skill selection change" },
   mcp: { type: "string", short: "m", multiple: true, hint: "<name>", help: "MCP server name (add: limit to these)" },
@@ -160,7 +160,7 @@ export const PLUGIN_COMMANDS: Record<string, PluginCommand> = {
     flags: ["target", "json"],
   },
   update: {
-    summary: "pull upstream changes for installed plugins",
+    summary: "update installed plugins and report skill changes",
     synopsis: "adg plugins update [<source>]",
     positional: "<source>  limit to one source key from `adg plugins marketplace list` (default: all)",
     blurb:
@@ -174,24 +174,30 @@ export const PLUGIN_COMMANDS: Record<string, PluginCommand> = {
       "In a terminal, it asks whether to update project, global,\n" +
       "or both; pass a scope flag to skip the prompt.\n\n" +
       "Historical skill restoration is separate from following future plugins.\n" +
-      "Use --verbose for details; --json is non-interactive machine output.",
+      "Use --verbose to see skill changes and selection outcomes. Use --json for machine-readable results.\n" +
+      "To add or replace a skill in one installed plugin, see adg plugins reselect --help.",
     flags: ["all", "repair", "verbose", "json", ...SCOPE],
     examples: [
       "adg plugins update --global --repair    # explicitly restore missing Codex registrations",
       "adg plugins update                      # guided: project / global / both",
-      "adg plugins update --global             # every global source",
+      "adg plugins update --global --verbose   # show skill changes in the global store",
       "adg plugins update owner/repo           # just one source",
       "adg plugins update owner/repo --all     # include current additions once",
     ],
   },
   reselect: {
-    summary: "change skills in a single installed plugin",
-    synopsis: "adg plugins reselect <name> --skill <name> [--replace <old-skill>]",
+    summary: "add or replace skills in one installed plugin",
+    synopsis: "adg plugins reselect <plugin> --skill <skill> [--replace <old-skill>]",
+    positional: "<plugin>  an installed plugin name (see `adg plugins list`)",
     blurb: "Use the installed source/ref and preserve other plugins, settings and runtime choices.\n"
-      + "Add the specified skills, or replace one current skill with one new skill.\n"
-      + "Review and confirm the change in a terminal, or pass --yes for an explicit non-interactive change.",
+      + "Repeat --skill to add multiple skills. To replace a selected skill, use --replace with one --skill.\n"
+      + "Review and confirm the change in a terminal. In non-interactive runs,\n"
+      + "pass --yes and choose --global, --project, or --dir.",
     flags: ["skill", "replace", "yes", "json", ...SCOPE],
-    examples: ["adg plugins reselect formatter --skill format-check --replace format-old --global"],
+    examples: [
+      "adg plugins reselect formatter --skill format-check --global",
+      "adg plugins reselect formatter --skill format-check --replace format-old --global",
+    ],
   },
   remove: {
     summary: "uninstall a plugin",
@@ -383,9 +389,10 @@ Scope (most commands):  --project (default) | --global | --dir <dir>
   --global honors XDG_STATE_HOME / ADG_PLUGINS_HOME. Only the plugins/ subtree is
   touched; AGENTS.md and skills/ are never modified.
   Mutating verbs ask project/global in a terminal when no scope flag is given.
-  sync/link/unlink/enable/disable/remove/migrate/import-skills require one in a non-interactive
-  run (rather than assuming project); add/update fall back to a safe default. A
-  project store that resolves to the global path is auto-promoted to global.`;
+  In non-interactive runs, sync, link, unlink, enable, disable, remove,
+  reselect, migrate, and import-skills require an explicit scope. Add and update
+  choose a default scope. A project store that resolves to the global path
+  is auto-promoted to global.`;
 }
 
 /** L2: `adg plugins <verb> -h` — just this command's region. */

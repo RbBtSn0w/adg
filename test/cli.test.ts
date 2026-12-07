@@ -225,6 +225,24 @@ test("runPlugins <verb> -h prints that verb's help", async () => {
   assert.equal(out, renderVerbHelp("add"));
 });
 
+test("plugin help explains how to find skill changes and revise an installed selection", async () => {
+  const overview = await captureLog(() => runPlugins("help", []));
+  assert.match(overview, /^  update\s+.*report skill changes/m);
+  assert.match(overview, /^  reselect\s+add or replace skills in one installed plugin/m);
+  assert.match(overview, /reselect, migrate, and import-skills require an explicit scope/);
+
+  const update = await captureLog(() => runPlugins("update", ["--help"]));
+  assert.match(update, /--verbose.*skill changes and selection outcomes/);
+  assert.match(update, /--json for machine-readable results/);
+  assert.match(update, /adg plugins reselect --help/);
+
+  const reselect = await captureLog(() => runPlugins("reselect", ["--help"]));
+  assert.match(reselect, /pass --yes and choose --global, --project, or --dir/);
+  assert.match(reselect, /^  adg plugins reselect formatter --skill format-check --global$/m);
+  assert.match(reselect, /^  adg plugins reselect formatter --skill format-check --replace format-old --global$/m);
+  assert.doesNotMatch(reselect, /init: seed one/);
+});
+
 test("plugins help exposes store-level enable and disable commands without target flags", () => {
   const disable = renderVerbHelp("disable");
   const enable = renderVerbHelp("enable");
