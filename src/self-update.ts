@@ -1,5 +1,5 @@
 import type { SpawnSyncOptionsWithStringEncoding } from "node:child_process";
-import { prereleaseChannel } from "./semver.ts";
+import { compare, compareVersions, parsePrerelease, parseVersion, prereleaseChannel } from "./semver.ts";
 import { runSubprocessSync } from "./subprocess.ts";
 
 export const PACKAGE_NAME = "@rbbtsn0w/adg";
@@ -26,7 +26,7 @@ export function parseSelfUpdateArgs(args: string[]): SelfUpdateOptions {
       options.beta = true;
       continue;
     }
-    if (arg === "--dev") {
+    if (arg === "--dev" || arg === "-d") {
       options.dev = true;
       continue;
     }
@@ -123,17 +123,44 @@ type SelfUpdateVerification =
   | { kind: "verified"; version: string }
   | { kind: "installed-version-unavailable" }
   | { kind: "active-version-unavailable"; version: string }
+  | { kind: "unexpected-version"; version: string; expectedVersion: string }
   | { kind: "version-mismatch"; version: string; activeVersion: string };
 
 const VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 
-export function verifySelfUpdate(npm: string): SelfUpdateVerification {
-  const options: SpawnSyncOptionsWithStringEncoding = {
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "inherit"],
-    timeout: 15_000,
-  };
-  const list = runSelfUpdateSubprocess(npm, ["ls", "--global", "--depth=0", "--json", PACKAGE_NAME], options);
+const UPDATE_LOOKUP_OPTIONS: SpawnSyncOptionsWithStringEncoding = {
+  encoding: "utf8",
+  stdio: ["ignore", "pipe", "inherit"],
+  timeout: 15_000,
+};
+
+type DevUpdateResolution =
+  | { kind: "unavailable" }
+  | { kind: "older" | "resolved"; version: string };
+
+export function resolveDevUpdate(npm: string, currentVersion: string): DevUpdateResolution {
+  // Resolve with the same npm configuration as the global install.
+  const result = runSelfUpdateSubprocess(npm,
+    ["view", "--global", `${PACKAGE_NAME}@next`, "version", "--json", "--prefer-online", "--fetch-retries=0"], UPDATE_LOOKUP_OPTIONS);
+  if (result.error || result.status !== 0) return { kind: "unavailable" };
+
+  let version: unknown;
+  try {
+    version = JSON.parse(result.stdout);
+  } catch {
+    return { kind: "unavailable" };
+  }
+  if (typeof version !== "string" || !VERSION.test(version)) return { kind: "unavailable" };
+
+  // PR numbers and commit hashes do not order previews within the same core version.
+  const order = parsePrerelease(currentVersion).length > 0
+    ? compare(parseVersion(version), parseVersion(currentVersion))
+    : compareVersions(version, currentVersion);
+  return { kind: order < 0 ? "older" : "resolved", version };
+}
+
+export function verifySelfUpdate(npm: string, expectedVersion?: string): SelfUpdateVerification {
+  const list = runSelfUpdateSubprocess(npm, ["ls", "--global", "--depth=0", "--json", PACKAGE_NAME], UPDATE_LOOKUP_OPTIONS);
   if (list.error || list.status === null) return { kind: "installed-version-unavailable" };
 
   // npm can report dependency problems with a usable package tree on stdout.
@@ -145,8 +172,11 @@ export function verifySelfUpdate(npm: string): SelfUpdateVerification {
     return { kind: "installed-version-unavailable" };
   }
   if (typeof version !== "string" || !VERSION.test(version)) return { kind: "installed-version-unavailable" };
+  if (expectedVersion !== undefined && version !== expectedVersion) {
+    return { kind: "unexpected-version", version, expectedVersion };
+  }
 
-  const active = runSelfUpdateSubprocess("adg", ["--version"], options);
+  const active = runSelfUpdateSubprocess("adg", ["--version"], UPDATE_LOOKUP_OPTIONS);
   const activeVersion = active.stdout?.trim();
   if (active.status !== 0 || active.error || !activeVersion || !VERSION.test(activeVersion)) {
     return { kind: "active-version-unavailable", version };
@@ -179,7 +209,8 @@ Usage:
   adg update -b
         Install the latest beta release with npm.
   adg update --dev
-        Install the latest PR development / canary release (dist-tag: next).
+  adg update -d
+        Follow npm's shared next tag without switching to an older release.
   adg update --tag <tag|version>
   adg update -t <tag|version>
         Install a specific version or dist-tag with npm.

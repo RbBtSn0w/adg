@@ -6,6 +6,9 @@ import { delimiter, join, normalize } from "node:path";
 import { create as createTar } from "tar";
 import { spawnAdg } from "./sandbox-helpers.mjs";
 
+const currentVersion = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
+const previewVersion = "2.3.4-dev.pr210.bbad6c7";
+
 import {
   formatSelfUpdateResult,
   formatSelfUpdateStart,
@@ -19,7 +22,14 @@ import {
   SELF_UPDATE_USAGE,
 } from "../src/self-update.ts";
 
-function runUpdateFixture({ activeVersion = "1.0.4", installStatus = 0, listingStatus = 0 } = {}, args = ["update"]) {
+function runUpdateFixture({
+  activeVersion = "1.0.4",
+  installedVersion = "1.0.4",
+  installStatus = 0,
+  listingStatus = 0,
+  nextResponse = JSON.stringify(previewVersion),
+  viewStatus = 0,
+} = {}, args = ["update"]) {
   const root = mkdtempSync(join(tmpdir(), "adg-self-update-test-"));
   try {
     const fixture = join(root, "fixture.mjs");
@@ -37,9 +47,12 @@ function runUpdateFixture({ activeVersion = "1.0.4", installStatus = 0, listingS
         console.log("changed 33 packages");
         console.error("npm warn example package warning");
         process.exitCode = Number(process.env.ADG_TEST_INSTALL_STATUS);
+      } else if (args[0] === "view") {
+        console.log(process.env.ADG_TEST_NEXT_RESPONSE);
+        process.exitCode = Number(process.env.ADG_TEST_VIEW_STATUS);
       } else if (args[0] === "ls") {
         const status = Number(process.env.ADG_TEST_LISTING_STATUS);
-        const listing = { dependencies: { "@rbbtsn0w/adg": { version: "1.0.4" } } };
+        const listing = { dependencies: { "@rbbtsn0w/adg": { version: process.env.ADG_TEST_INSTALLED_VERSION } } };
         if (status) {
           listing.error = { code: "ELSPROBLEMS" };
           console.error("npm error code ELSPROBLEMS");
@@ -65,6 +78,9 @@ function runUpdateFixture({ activeVersion = "1.0.4", installStatus = 0, listingS
         XDG_STATE_HOME: state,
         DISABLE_TELEMETRY: "1",
         ADG_TEST_ACTIVE_VERSION: activeVersion,
+        ADG_TEST_INSTALLED_VERSION: installedVersion,
+        ADG_TEST_NEXT_RESPONSE: nextResponse,
+        ADG_TEST_VIEW_STATUS: String(viewStatus),
         ADG_TEST_INSTALL_STATUS: String(installStatus),
         ADG_TEST_LISTING_STATUS: String(listingStatus),
         ADG_TEST_NODE: process.execPath,
@@ -157,11 +173,60 @@ test("adg update leaves npm diagnostics and its status intact when install fails
   assert.match(result.stderr, /update failed/);
 });
 
-test("adg update dry run does not invoke npm or verify PATH", () => {
-  const { result, commands } = runUpdateFixture({}, ["update", "--dry-run", "--dev"]);
+for (const flag of ["--dev", "-d"]) {
+  test(`adg update ${flag} resolves next and installs the exact preview`, () => {
+    const { result, commands } = runUpdateFixture({ activeVersion: previewVersion, installedVersion: previewVersion }, ["update", flag]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(commands, [
+      ["npm", "view", "--global", "@rbbtsn0w/adg@next", "version", "--json", "--prefer-online", "--fetch-retries=0"],
+      ["npm", "install", "-g", `@rbbtsn0w/adg@${previewVersion}`, "--no-fund"],
+      ["npm", "ls", "--global", "--depth=0", "--json", "@rbbtsn0w/adg"],
+      ["adg", "--version"],
+    ]);
+    assert.match(result.stderr, /Updated ADG .* → 2\.3\.4-dev\.pr210\.bbad6c7/);
+  });
+
+  test(`adg update ${flag} --dry-run does not invoke npm or verify PATH`, () => {
+    const { result, commands } = runUpdateFixture({}, ["update", "--dry-run", flag]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(commands, []);
+    assert.match(result.stdout, /would resolve @rbbtsn0w\/adg@next/);
+  });
+}
+
+// (Regression: the PR #210 preview remained on next after a newer stable release.)
+test("adg update --dev refuses a stale next tag before installation", () => {
+  const stale = `${currentVersion}-dev.pr210.bbad6c7`;
+  const { result, commands } = runUpdateFixture({ nextResponse: JSON.stringify(stale) }, ["update", "--dev"]);
+  assert.equal(result.status, 1);
+  assert.deepEqual(commands.map(([, command]) => command), ["view"]);
+  assert.ok(result.stderr.includes(`next points to ADG ${stale}, which is older than ${currentVersion}`), result.stderr);
+  assert.match(result.stderr, /PR's preview card/);
+});
+
+test("adg update --dev leaves the installed version alone when next cannot be resolved", () => {
+  for (const options of [{ viewStatus: 1 }, { nextResponse: '["2.3.4"]' }, { nextResponse: "" }]) {
+    const { result, commands } = runUpdateFixture(options, ["update", "--dev"]);
+    assert.equal(result.status, 1);
+    assert.deepEqual(commands.map(([, command]) => command), ["view"]);
+    assert.match(result.stderr, /Could not resolve npm's next tag/);
+  }
+});
+
+test("adg update --dev reports when npm installed a different version than the resolved preview", () => {
+  const { result, commands } = runUpdateFixture({}, ["update", "--dev"]);
+  assert.equal(result.status, 1);
+  assert.deepEqual(commands.map(([, command]) => command), ["view", "install", "ls"]);
+  assert.ok(result.stderr.includes(`npm reports ADG 1.0.4 after installing selected preview ${previewVersion}`));
+  assert.doesNotMatch(result.stderr, /Updated ADG/);
+});
+
+test("adg update --tag pins a historical preview even when --dev is present", () => {
+  const historical = "0.1.0-dev.pr210.bbad6c7";
+  const { result, commands } = runUpdateFixture({ activeVersion: historical, installedVersion: historical },
+    ["update", "--dev", "--tag", historical]);
   assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(commands, []);
-  assert.match(result.stdout, /would run: npm install -g @rbbtsn0w\/adg@next/);
+  assert.deepEqual(commands[0], ["npm", "install", "-g", `@rbbtsn0w/adg@${historical}`, "--no-fund"]);
 });
 
 test("parseSelfUpdateArgs defaults to stable update", () => {
@@ -302,6 +367,7 @@ test("SELF_UPDATE_USAGE documents stable, beta, dev, tag, and dry-run forms", ()
   assert.match(SELF_UPDATE_USAGE, /adg update/);
   assert.match(SELF_UPDATE_USAGE, /--beta/);
   assert.match(SELF_UPDATE_USAGE, /--dev/);
+  assert.match(SELF_UPDATE_USAGE, /adg update -d\b/);
   assert.match(SELF_UPDATE_USAGE, /--tag/);
   assert.match(SELF_UPDATE_USAGE, /--dry-run/);
 });
