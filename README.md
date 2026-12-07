@@ -372,6 +372,25 @@ manifests and marketplace. Existing pins, disabled state and component selection
 preserved. An interrupted migration resumes on the next update, including when
 the source is offline.
 
+Use `plugins update --verbose` or `--json` to see skill content changes,
+selection and review outcomes. An unselected skill can be available from the
+source even when the plugin version already matches. Runtime synchronization is
+reported separately from the source and store results.
+
+When the publisher documents a replacement, change only the installed plugin's
+skill selection:
+
+```sh
+adg plugins reselect formatter --skill format-check --replace format-old --global
+```
+
+Omit `--replace` to add a skill missing from the current selection. The command
+uses the recorded source/ref and preserves the other installed plugins and saved
+runtime choices. Interactive use previews the change. Use `--yes` for a fully
+specified non-interactive selection. Changes to executable permissions still
+require the existing review. If synchronization is pending, run `plugins update`
+with the same scope to resume it.
+
 ADG reads existing lock formats 3 through 5 and writes format 6 for recovery
 history. Every ADG installation sharing the same store must support format 6;
 older clients cannot read a store after it has been upgraded.

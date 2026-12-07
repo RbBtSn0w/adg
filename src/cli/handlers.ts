@@ -1,3 +1,5 @@
+import { confirm, isCancel } from "@clack/prompts";
+import { reselectPluginSkills } from "../commands/reselect.ts";
 import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { addPlugins } from "../commands/install.ts";
@@ -105,7 +107,7 @@ export function updateResultCounts(result: PluginUpdateResult): { succeeded: num
 async function resolveUpdateScopes(values: ParsedValues): Promise<UpdateScopeTarget[]> {
   if (typeof values.dir === "string") {
     const dir = resolve(values.dir);
-    return [{ dir, agentScope: "project", label: dir }];
+    return [{ dir, agentScope: values.global ? "user" : "project", label: dir }];
   }
   const project: UpdateScopeTarget = { dir: projectPluginsDir(), agentScope: "project", label: "project" };
   const global: UpdateScopeTarget = { dir: globalPluginsDir(), agentScope: "user", label: "global" };
@@ -227,6 +229,15 @@ async function resolveActionScopeUnchecked(values: ParsedValues, verb: string): 
     agentScope: global ? "user" : "project",
     info: { label: global ? "global" : "project", globalDir },
   };
+}
+
+function quoteShellArg(value: string): string {
+  return "'" + value.replaceAll("'", "'\\''") + "'";
+}
+
+function updateScopeFlag(values: ParsedValues, dir: string, agentScope: AgentScope): string {
+  if (typeof values.dir === "string") return "--dir " + quoteShellArg(dir) + (agentScope === "user" ? " --global" : "");
+  return agentScope === "user" ? "--global" : "--project";
 }
 
 function resolveVerbTargets(values: ParsedValues, verb: string): ReturnType<typeof resolveTargets> {
@@ -458,11 +469,10 @@ async function runUpdateAcrossScopes(
     const progress = createProgress(values.json ? { stream: { write() {} }, isTTY: false } : {});
     const reportResult = (result: PluginUpdateResult, interrupted = false): void => {
       scopes.push({ scope: sc.label, result, ...(interrupted ? { cancelled: true } : {}) });
-      const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
-      const scopeFlag = typeof values.dir === "string" ? `--dir ${quote(sc.dir)}` : sc.agentScope === "user" ? "--global" : "--project";
+      const scopeFlag = updateScopeFlag(values, sc.dir, sc.agentScope);
       const target = typeof values.target === "string" ? values.target : undefined;
       const retryVerb = target ? "marketplace upgrade" : "update";
-      const retryCommand = `adg plugins ${retryVerb}${opts.source ? ` ${quote(opts.source)}` : ""} ${scopeFlag}${values.all ? " --all" : ""}${values.repair ? " --repair" : ""}${target ? ` --target ${quote(target)}` : ""}`;
+      const retryCommand = `adg plugins ${retryVerb}${opts.source ? ` ${quoteShellArg(opts.source)}` : ""} ${scopeFlag}${values.all ? " --all" : ""}${values.repair ? " --repair" : ""}${target ? ` --target ${quoteShellArg(target)}` : ""}`;
       const hasCompletedWork = result.remote.length || result.local.results.length || result.local.missing.length || result.agents.length;
       if (!values.json && (!interrupted || hasCompletedWork)) printUpdateReport(result, values.verbose, retryCommand);
       const counts = updateResultCounts(result);
@@ -576,6 +586,43 @@ async function runPluginsVerb(verb: string, rest: string[], cmd: PluginCommand):
     }
     case "sync": {
       return handleSync(rest, cmd);
+    }
+    case "reselect": {
+      const { values, positionals } = parseVerb(verb, cmd.flags, rest);
+      const name = positionals[0];
+      if (positionals.length !== 1 || !name || !values.skill?.length)
+        fail("plugins reselect requires one installed plugin and at least one --skill.");
+      if ((!process.stdin.isTTY || values.json) && !values.yes)
+        fail("Pass --yes to confirm this skill change outside an interactive terminal.");
+      const sc = await resolveActionScope(values, verb);
+      const result = await reselectPluginSkills({
+        pluginsDir: sc.pluginsDir, name, add: values.skill, replace: values.replace, scope: sc.agentScope,
+        review: process.stdin.isTTY && !values.json ? reviewUpdate : undefined,
+        confirm: async change => {
+          if (!values.json) {
+            console.log(change.name + " (" + change.fromVersion + " → " + change.toVersion + ")");
+            if (change.add.length) console.log("  Add: " + change.add.join(", "));
+            if (change.remove.length) console.log("  Remove: " + change.remove.join(", "));
+            console.log("  Runtime targets: " + (change.targets.join(", ") || "none"));
+            if (!change.priorSelectionKnown) console.log("  Prior selection unknown; verified installed skills are preserved.");
+          }
+          if (values.yes) return true;
+          const answer = await confirm({ message: "Apply this selection change?", initialValue: false });
+          return !isCancel(answer) && answer === true;
+        },
+      });
+      if (values.json) console.log(JSON.stringify({ schemaVersion: "adg.plugins.reselect/v1", ...result }));
+      else {
+        console.log(ui.meta(result.status === "pending-runtime" ? "Runtime synchronization pending." : "Selection: " + result.status));
+        const retryCommand = "adg plugins update " + updateScopeFlag(values, sc.pluginsDir, sc.agentScope);
+        const pending = result.status === "pending-runtime";
+        if (pending && !result.agents.some(agent => agent.failures?.length || agent.unverified?.length)) {
+          console.log(ui.warn("Run " + retryCommand + " to resume."));
+        }
+        for (const line of renderAgentReport(result.agents, "re-synced", pending ? { retryCommand } : undefined)) console.log(line);
+      }
+      if (result.status === "cancelled") return commandOutcome("cancelled");
+      return result.status === "pending-runtime" ? commandOutcome("failure", "dependency") : runtimeOutcome(result.agents);
     }
     case "update":
       throw new Error("plugins update must be routed by runPlugins");

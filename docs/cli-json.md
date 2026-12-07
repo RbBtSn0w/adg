@@ -133,6 +133,25 @@ Field notes:
   Content drift is not represented; use `adg plugins sync` when a full runtime
   refresh is required.
 
+## Skill results in plugin updates
+
+`adg plugins update --json` keeps its `adg.plugins.update/v1` envelope.
+Remote results and individual local rescan results can include `skills`. Entries use a plugin-qualified `id`,
+a `change` (`added`, `modified`, `removed`, `unchanged`, or `unknown`),
+`installed` and `selected` booleans (or `null` when unavailable), and an
+`outcome`. `selected` describes the effective selection being considered;
+`installed` describes the verified store payload independently. Outcomes include
+`applied`, `retained`, `not-selected`, `review-required`, and `unknown`.
+A verified move may identify its predecessor in `migratedFrom`. A store result
+reports neither native registration nor loading by an existing session.
+
+`adg plugins reselect <plugin> --skill <name> --project --yes --json` returns
+`schemaVersion: "adg.plugins.reselect/v1"`, the `change` preview, a `status`,
+and the separate `agents` results. `--replace <old-name>` replaces one selected
+skill. A `pending-runtime` status may carry `pendingRuntime` details. Resume with
+`adg plugins update` in the same scope. Invalid input and declined executable
+permission checks follow the normal CLI failure contract.
+
 ## `adg plugins prune --json`
 
 Shape:

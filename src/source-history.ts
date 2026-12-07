@@ -77,6 +77,10 @@ export function verifiedInstalledPayload(store: string, name: string, entry: Loc
   return verifiedInstalled(dir, entry.installedHash) ? dir : undefined;
 }
 
+export function verifiedInstalledSkillNames(store: string, name: string, entry: LockEntry): string[] | undefined {
+  return verifiedInstalled(installedPluginDir(store, name, entry.origin), entry.installedHash)?.contents.skills;
+}
+
 export function installedHistory(store: string, lock: PluginLock, source: string, ref?: string): SourceHistoryEntry[] {
   return Object.entries(lock.plugins).flatMap(([name, entry]) => {
     if (entry.origin.type !== "github" || entry.origin.repo.toLowerCase() !== source.toLowerCase() || entry.origin.ref !== ref) return [];

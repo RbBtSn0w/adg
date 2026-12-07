@@ -126,6 +126,7 @@ test("full subscription follows simultaneous skill deletion and relocation witho
     review: async () => { throw new Error("Unexpected full subscription review"); } });
   assert.equal(updated.remote[0]?.failed, undefined);
   assert.equal(updated.remote[0]?.actionRequired, undefined);
+  assert.equal(updated.remote[0]?.skills?.find(skill => skill.id === "successor:moved")?.migratedFrom, "survivor:moved");
   const lock = readLock(lockPath(options.pluginsDir));
   assert.deepEqual(Object.keys(lock.plugins).sort(), ["successor", "survivor"]);
   assert.equal(lock.plugins.survivor?.selection, undefined);

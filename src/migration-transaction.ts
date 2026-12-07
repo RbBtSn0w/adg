@@ -362,7 +362,9 @@ function load(path: string): Journal {
   return journal;
 }
 
-export function discoverPendingMigrations(pluginsDir: string): { journalPath: string; source: string; ref?: string }[] {
+export function discoverPendingMigrations(pluginsDir: string): {
+  journalPath: string; source: string; ref?: string; preparedNames: string[];
+}[] {
   const root = rootFor(pluginsDir);
   if (!existsSync(root)) return [];
   return readdirSync(root).flatMap((id) => {
@@ -375,7 +377,8 @@ export function discoverPendingMigrations(pluginsDir: string): { journalPath: st
       if (readdirSync(dirname(journalPath)).some(name => name !== "journal.json")) cleanupArtifacts(dirname(journalPath));
       return [];
     }
-    return [{ journalPath, source: journal.source, ...(journal.ref ? { ref: journal.ref } : {}) }];
+    return [{ journalPath, source: journal.source, ...(journal.ref ? { ref: journal.ref } : {}),
+      preparedNames: journal.prepared.map(plugin => plugin.name) }];
   });
 }
 

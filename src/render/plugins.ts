@@ -4,6 +4,7 @@ import { agentsForComponents, getAgent, type AgentSyncResult } from "../agents/i
 import type { ComponentType } from "../types.ts";
 import type { ListedPlugin } from "../commands/list.ts";
 import type { MarketplaceListGroup, PluginUpdateResult } from "../commands/marketplace.ts";
+import type { SkillUpdate } from "../commands/skill-update-report.ts";
 import type { AgentStatus } from "../commands/status.ts";
 import type { AgentPruneResult } from "../agents/types.ts";
 import { pluginState } from "../types.ts";
@@ -48,7 +49,7 @@ export function renderAgentReport(agents: AgentSyncResult[] | undefined, verb: s
     if (r.failures?.length || r.unverified?.length) out.push(ui.warn(`runtime synchronization pending in ${name}; run \`${opts.retryCommand ?? `adg plugins sync --target ${r.agent}`}\` to retry.`));
     if (r.unverified?.length) out.push(ui.warn(`installed, recovery unverified in ${name}: ${r.unverified.join(", ")}`));
     if (r.preservedDisabled?.length) out.push(ui.meta(`runtime disabled, preserved in ${name}: ${r.preservedDisabled.join(", ")}; use enable or sync to activate`));
-    else if (r.skipped)
+    else if (r.skipped && !(opts.retryCommand && (r.failures?.length || r.unverified?.length)))
       out.push(
         ui.warn(
           `note: \`${r.agent}\` CLI not found — run \`adg plugins link --target ${r.agent}\` after installing it.`,
@@ -153,6 +154,17 @@ export function renderPluginList(
   return out;
 }
 
+function renderSkillReport(out: string[], skills: SkillUpdate[] | undefined, verbose?: boolean): void {
+  for (const skill of skills ?? []) {
+    if (!verbose && skill.outcome !== "review-required") continue;
+    const outcome = skill.outcome.replaceAll("-", " ");
+    const from = skill.migratedFrom ? ` (from ${skill.migratedFrom})` : "";
+    out.push(ui.meta(`  ${skill.id}: ${skill.change}; ${outcome}${from}`));
+  }
+  if (skills?.some(skill => skill.outcome === "review-required" || (verbose && skill.outcome === "not-selected")))
+    out.push(ui.meta("  For a publisher-documented replacement, see `adg plugins reselect --help`."));
+}
+
 /**
  * `adg plugins update` — per-source updated/unchanged/deleted/available lines,
  * plus the local-bucket rescan, in the spirit of `adg skills update`. Returns a
@@ -199,6 +211,7 @@ export function renderUpdateReport(result: PluginUpdateResult, opts: { verbose?:
       }
       out.push(ui.meta(`  Run \`${retry}\` in a terminal with the same scope and source ref to review.`));
       deferredReport();
+      renderSkillReport(out, r.skills, opts.verbose);
       continue;
     }
     if (r.pendingRuntime?.length) {
@@ -244,6 +257,7 @@ export function renderUpdateReport(result: PluginUpdateResult, opts: { verbose?:
       out.push(ui.meta(`  ${r.available.length} more available${opts.verbose ? `: ${r.available.join(", ")}` : ""}; use update --all to include these once, or add <source> --all to follow future plugins`));
     }
     deferredReport();
+    renderSkillReport(out, r.skills, opts.verbose);
   }
 
   if (collapsed.length) {
@@ -254,6 +268,7 @@ export function renderUpdateReport(result: PluginUpdateResult, opts: { verbose?:
     const versionOnly = res.changes?.version && !res.changes.content && !res.changes.selection;
     const label = !res.changed ? ui.meta("unchanged") : versionOnly ? ui.meta("version only") : ui.ok("content/configuration updated");
     out.push(`${label} ${ui.name(`${res.name}@${res.version}`)} ${ui.meta("(local)")}`);
+    renderSkillReport(out, res.skills, opts.verbose);
   }
   for (const m of result.local.missing) out.push(ui.warn(`  ! missing directory for locked plugin: ${m}`));
 

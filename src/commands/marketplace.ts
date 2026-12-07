@@ -1,3 +1,4 @@
+import { describeCurrentSkills, type SkillUpdate } from "./skill-update-report.ts";
 import { upgradeSource, publishUpgradeTransaction, UpdateCancelled, type ReviewUpdate } from "./source-upgrade.ts";
 import { ADAPTER_TARGETS } from "../adapters/index.ts";
 import { sourceIntent } from "../source-intent.ts";
@@ -23,6 +24,7 @@ import type { UpdatePhase } from "../render/progress.ts";
 import type { PluginChanges } from "../plugin-changes.ts";
 import type { Span } from "@opentelemetry/api";
 import { recordTelemetryEvent } from "../telemetry.ts";
+import { withStoreMutex } from "../store-mutex.ts";
 
 /**
  * The marketplace layer is a *view* over installed plugins grouped by their
@@ -158,6 +160,8 @@ export interface PluginUpdateSourceResult {
   available: string[];
   /** Source/store changes; runtime sync outcomes are reported separately in agents. */
   changes?: Array<PluginChanges & { name: string; runtimeRefreshRequired: boolean }>;
+  /** Verified source differences and effective selection, separate from runtime sync. */
+  skills?: SkillUpdate[];
   /** Set when the source could not be fetched; the message explains why. */
   failed?: string;
   migrated?: string[];
@@ -351,9 +355,13 @@ export async function updatePlugins(
       // A supplied transport owns its checkout, including offline fixtures.
       const probe = opts.revisionResolver ?? (opts.gitRunner ? undefined : resolveRemoteRevision);
       const remoteRevision = await probe?.(group.source, group.ref);
-      if (!opts.all && !(opts.repair && policy?.deferredRecovery?.length) && revisions.length > 0 && remoteRevision && revisions.length === group.installed.length && revisions.every((revision) => revision === remoteRevision)) {
+      if (!opts.all && !policy?.reconcilePending && !(opts.repair && policy?.deferredRecovery?.length)
+          && remoteRevision && revisions.length > 0 && revisions.length === group.installed.length
+          && revisions.every(revision => revision === remoteRevision)) {
         await refreshProjections(group.installed);
+        const skills = group.installed.flatMap(name => describeCurrentSkills(opts.pluginsDir, name, lock.plugins[name]!));
         remote.push({ source: group.source, ...(group.ref ? { ref: group.ref } : {}), updated: [], unchanged: group.installed.filter(name => !policy?.retained?.includes(name)).sort(), retained: policy?.retained, deleted: [], available: [],
+          ...(skills.length ? { skills } : {}),
           ...(policy?.deferredRecovery?.length ? { deferredRecovery: [...new Set(policy.deferredRecovery.flatMap(item => item.skills))].sort() } : {}) });
         continue;
       }
@@ -412,16 +420,24 @@ export async function updatePlugins(
   // Local-source / disk-edited plugins can't be re-fetched, but a rescan still
   // refreshes their lock/manifests/agents. Only run it on a full pass (no named
   // source) and only for the local bucket — remote ones were just re-fetched.
-  const localNames = opts.source ? [] : (allGroups.find((g) => !g.remote)?.installed ?? []);
-  const local: UpdateLockResult = localNames.length
-    ? updateLock(opts.pluginsDir, now, {
-        only: localNames,
-        resync: opts.activate,
-        scope: opts.agentScope,
-        agents: updateAgents,
-        ...(opts.onProgress ? { onProgress: opts.onProgress } : {}),
-      })
-    : { results: [], missing: [] };
+  const localCandidates = opts.source ? [] : (allGroups.find((g) => !g.remote)?.installed ?? []);
+  const rescan = (): { names: string[]; result: UpdateLockResult } => {
+    // Re-read journals after replay. A completed journal releases its payload;
+    // an incomplete journal still owns the installed bytes until runtime recovery.
+    const protectedNames = new Set(discoverPendingMigrations(opts.pluginsDir).flatMap(item => item.preparedNames));
+    const names = localCandidates.filter(name => !protectedNames.has(name));
+    const result = names.length ? updateLock(opts.pluginsDir, now, {
+      only: names,
+      resync: opts.activate,
+      scope: opts.agentScope,
+      agents: updateAgents,
+      ...(opts.onProgress ? { onProgress: opts.onProgress } : {}),
+    }) : { results: [], missing: [] };
+    return { names, result };
+  };
+  const { names: localNames, result: local } = localCandidates.length
+    ? await withStoreMutex(opts.pluginsDir, rescan)
+    : { names: [], result: { results: [], missing: [] } };
 
   const repairNames = [...new Set([...selectedGroups.flatMap((group) => group.installed), ...remote.flatMap((source) => [...source.updated, ...source.unchanged]), ...localNames])].filter(name => !managedByMigration.has(name));
   const currentLock = readLock(lockPath(opts.pluginsDir));
@@ -435,6 +451,12 @@ export async function updatePlugins(
     removed: repairNames.filter(name => !currentLock.plugins[name]),
   })] : [];
   const agents = mergeAgentResults([remoteAgents, local.agents ?? [], repairs]);
+  const skillResults = [...remote, ...local.results].flatMap(item => item.skills ?? []);
+  if (skillResults.length) recordTelemetryEvent("adg.plugins.update.skill_report", {
+    "skill.count": skillResults.length,
+    "skill.review_required.count": skillResults.filter(skill => skill.outcome === "review-required").length,
+    "skill.not_selected.count": skillResults.filter(skill => skill.outcome === "not-selected").length,
+  }, opts.telemetrySpan);
   return { remote, local, agents };
 }
 

@@ -6,12 +6,13 @@ import { installedPluginDir, lockPath, pluginSourceCacheDir } from "../paths.ts"
 import { readLock } from "../lock.ts";
 import { installPlugin } from "./install.ts";
 import { resolveDefaultDsl } from "../default-dsl.ts";
-import { ADG_MANIFEST_PATH } from "../manifest.ts";
+import { ADG_MANIFEST_PATH, readManifest } from "../manifest.ts";
 import { copyPluginDir, writeJson } from "../fsutil.ts";
 import type { UpdatePhase } from "../render/progress.ts";
 import type { PluginChanges } from "../plugin-changes.ts";
 import { pluginState } from "../types.ts";
-import { preservedSelection, requestedSelectionKnown } from "../source-history.ts";
+import { preservedSelection, requestedSelectionKnown, verifiedInstalledSkillNames } from "../source-history.ts";
+import { describeSkillUpdate, type SkillUpdate } from "./skill-update-report.ts";
 
 export interface UpdateResult {
   name: string;
@@ -20,6 +21,7 @@ export interface UpdateResult {
   sourceHash: string;
   installedHash: string;
   changes?: PluginChanges;
+  skills?: SkillUpdate[];
   runtimeRefreshRequired?: boolean;
 }
 
@@ -99,12 +101,19 @@ export function updateLock(
       }
     }
     let result;
+    let skills: SkillUpdate[] = [];
     try {
+      const selection = preservedSelection(pluginsDir, name, entry) ??
+        (entry.definition?.authorizedComponents ? { components: entry.definition.authorizedComponents } : undefined);
+      skills = describeSkillUpdate({
+        store: pluginsDir, name, entry, selection,
+        candidate: { dir: installSource, manifest: readManifest(installSource) },
+      });
       result = installPlugin({
         source: installSource,
         pluginsDir,
         origin: entry.origin,
-        selection: preservedSelection(pluginsDir, name, entry) ?? (entry.definition?.authorizedComponents ? { components: entry.definition.authorizedComponents } : undefined),
+        selection,
         selectionKnown: requestedSelectionKnown(entry),
         skipUnchanged: true,
         now,
@@ -113,15 +122,24 @@ export function updateLock(
     } finally {
       if (staging) rmSync(staging, { recursive: true, force: true });
     }
-    if ((result.runtimeRefreshRequired ?? result.changed) && pluginState(entry) === "enabled") changedNames.push(name);
+    const runtimeRefreshRequired = result.runtimeRefreshRequired ?? result.changed;
+    if (runtimeRefreshRequired && pluginState(entry) === "enabled") changedNames.push(name);
+    if (skills.length && (result.changed || runtimeRefreshRequired)) {
+      const installed = verifiedInstalledSkillNames(pluginsDir, name, { ...entry, installedHash: result.installedHash });
+      skills = skills.map(skill => skill.outcome === "not-selected" ? skill : {
+        ...skill, installed: installed?.includes(skill.id.slice(name.length + 1)) ?? null,
+        outcome: installed ? "applied" : "unknown",
+      });
+    }
     results.push({
       name,
       changed: result.changed,
       version: result.version,
       sourceHash: result.sourceHash,
       installedHash: result.installedHash,
+      ...(skills.length ? { skills } : {}),
       ...(result.changes ? { changes: result.changes } : {}),
-      runtimeRefreshRequired: result.runtimeRefreshRequired ?? result.changed,
+      runtimeRefreshRequired,
     });
   }
 

@@ -1,10 +1,11 @@
+import { describeSkillUpdate } from "./skill-update-report.ts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isDeepStrictEqual } from "node:util";
 import { join, relative } from "node:path";
 import { ADAPTER_TARGETS, type AdapterTarget } from "../adapters/index.ts";
 import { resolveAgents, type Agent, type AgentScope, type AgentSyncResult } from "../agents/index.ts";
-import { pluginContents, type PluginContents } from "../components.ts";
+import { exposedContents, pluginContents, type PluginContents } from "../components.ts";
 import { resolveInstallOrder, type PluginCandidate } from "../deps.ts";
 import { toPosix } from "../fsutil.ts";
 import { readLock, writeLock } from "../lock.ts";
@@ -23,7 +24,7 @@ import {
   type MigrationDecisionRequest,
   type MigrationPlanOptions,
 } from "../upgrade-plan.ts";
-import { installedHistory, marketplaceRenames, recoverLegacyHistory, requestedSelectionKnown, sourceCatalogNames } from "../source-history.ts";
+import { installedHistory, marketplaceRenames, recoverLegacyHistory, requestedSelectionKnown, sourceCatalogNames, verifiedInstalledSkillNames } from "../source-history.ts";
 import { pluginComparisonHash, type PluginChanges } from "../plugin-changes.ts";
 import type { GitRunner } from "../sources.ts";
 import { sourceIntent } from "../source-intent.ts";
@@ -255,7 +256,6 @@ async function upgradeCandidates(
     deleted: [],
     available: [],
   };
-  const needsDecision = (messages: string[]): PluginUpdateSourceResult => ({ ...base, actionRequired: messages });
   const inventory = [...candidates].map(([name, p]) => ({
     name, version: p.manifest.version, contents: pluginContents(p.dir, p.manifest),
   }));
@@ -272,6 +272,15 @@ async function upgradeCandidates(
         !old.definition!.authorizedComponents!.includes(type) && inventory.find(item => item.name === name)!.contents[type].length)
         ? { components: old.definition.authorizedComponents } : undefined);
   };
+  const describeSkills = (names = group.installed, selections?: Map<string, PluginSelection | undefined>,
+    review?: ReadonlySet<string>, retiring?: ReadonlySet<string>) =>
+    names.flatMap(name => describeSkillUpdate({
+      store: pluginsDir, name, entry: lock.plugins[name], candidate: candidates.get(name),
+      selection: selections?.has(name) ? selections.get(name) : existingSelectionFor(name), review, retiring: retiring?.has(name),
+    }));
+  const needsDecision = (messages: string[], review?: ReadonlySet<string>): PluginUpdateSourceResult => ({
+    ...base, actionRequired: messages, skills: describeSkills(undefined, undefined, review),
+  });
   const plannerInventory = inventory.map(item => ({ ...item,
     ...(lock.plugins[item.name] ? {
       requestedSelection: existingSelectionFor(item.name) ?? null,
@@ -302,7 +311,9 @@ async function upgradeCandidates(
     { source, installed, history, candidates: plannerInventory, renames: marketplaceRenames(checkout), deferredRecovery: intent.deferredRecovery },
     intent, opts.review, opts.repair,
   );
-  if (blockers.length) return needsDecision(blockers);
+  if (blockers.length) return needsDecision(blockers, new Set(plan.decisions.flatMap(item =>
+    item.id.startsWith("drop:") ? item.skills : [],
+  )));
   plan.applied = plan.applied.filter(id => !intent.appliedMigrations.includes(id));
   if (plan.deferredRecovery.length) intent.deferredRecovery = plan.deferredRecovery;
   else delete intent.deferredRecovery;
@@ -343,6 +354,7 @@ async function upgradeCandidates(
     }
   }
   const pendingMissing = missing.filter((name) => !retained.has(name) && !plan.retired.includes(name));
+  if (!pendingMissing.length) delete intent.reconcilePending;
   if (retained.size) {
     intent.retained = [...retained].sort();
     intent.retainedAtRevision = opts.revision;
@@ -430,6 +442,7 @@ async function upgradeCandidates(
     }
   }
   let policyChanged = previous ? !isDeepStrictEqual(intent, previous) : Boolean(retained.size || permissions.reviewed);
+  const skills = describeSkills([...new Set([...group.installed, ...included])], materializedSelections, undefined, new Set(plan.retired));
   const stage = mkdtempSync(join(tmpdir(), "adg-upgrade-"));
   try {
     const prepared: PreparedMigrationPlugin[] = [];
@@ -526,6 +539,7 @@ async function upgradeCandidates(
       return {
         ...base,
         unchanged,
+        ...(skills.length ? { skills } : {}),
         retained: [...retained],
         ...(deferredRecovery.length ? { deferredRecovery } : {}),
         available: [...candidates.keys()].filter((name) => !included.has(name) && !lock.plugins[name]),
@@ -560,6 +574,11 @@ async function upgradeCandidates(
       for (const name of unchanged) after.plugins[name]!.resolvedRevision = opts.revision;
       writeLock(lockPath(pluginsDir), after);
     }
+    const after = readLock(lockPath(pluginsDir));
+    const installedSkills = new Map(prepared.map(({ name }) => {
+      const entry = after.plugins[name];
+      return [name, entry && verifiedInstalledSkillNames(pluginsDir, name, entry)];
+    }));
     return {
       ...base,
       updated: prepared.map((p) => p.name),
@@ -571,6 +590,19 @@ async function upgradeCandidates(
       ...(deferredRecovery.length ? { deferredRecovery } : {}),
       restored: published.complete ? restored : [],
       changes,
+      ...(skills.length ? { skills: skills.map(skill => {
+        const [name, member] = skill.id.split(":") as [string, string];
+        const retained = skill.outcome === "not-selected" || (!installedSkills.has(name) && after.plugins[name] !== undefined);
+        if (retained) return skill;
+        const installed = after.plugins[name] ? installedSkills.get(name)?.includes(member) ?? null : false;
+        const from = installed && !skill.installed && plan.destinations.find(item => item.name === name)?.predecessors.find(predecessor => {
+          if (predecessor === name || inventory.find(item => item.name === predecessor)?.contents.skills.includes(member)) return false;
+          const proof = currentHistory.find(item => item.name === predecessor);
+          return proof && exposedContents(proof.contents, proof.effectiveSelection).skills.includes(member);
+        });
+        if (!published.complete) return { ...skill, installed };
+        return { ...skill, outcome: "applied" as const, installed, ...(from ? { migratedFrom: from + ":" + member } : {}) };
+      }) } : {}),
       ...(pendingMissing.length ? { missingUpstream: pendingMissing } : {}),
       available: [...candidates.keys()].filter((name) => !included.has(name) && !lock.plugins[name]).sort(),
       ...(!published.complete ? { pendingRuntime: published.failures.map((f) => f.message) } : {}),
