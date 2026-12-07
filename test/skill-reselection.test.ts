@@ -3,6 +3,8 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } fro
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { stripVTControlCharacters } from "node:util";
+import { registerAgent, resolveAgents, type Agent, type AgentScope } from "../src/agents/index.ts";
 import { addPlugins } from "../src/commands/install.ts";
 import { updatePlugins } from "../src/commands/marketplace.ts";
 import { readLock, writeLock } from "../src/lock.ts";
@@ -48,7 +50,7 @@ function fixture(t: { after(cleanup: () => void): void }) {
     skill("unrelated");
     writeFileSync(join(common, "guide.md"), "after");
   };
-  return { pluginsDir, gitRunner, install, change, writeMcp };
+  return { pluginsDir, gitRunner, install, change, writeMcp, options, upstream };
 }
 
 test("update reports whole-skill content changes and a blocked replacement without applying it", async t => {
@@ -90,6 +92,18 @@ test("explicit single-plugin replacement preserves sibling, source subscription 
   for (const skill of ["old-skill", "unrelated"]) assert.ok(!existsSync(join(installed, "skills", skill, "SKILL.md")));
   assert.equal((await reselectPluginSkills(opts)).status, "unchanged");
   assert.deepEqual(readLock(lockPath(pluginsDir)), after);
+});
+
+
+test("reselect enables only the requested skill when the saved selection excludes skills", async t => {
+  const { pluginsDir, gitRunner, options } = fixture(t);
+  await addPlugins({ ...options, plugins: ["delivery"], only: ["mcp"] });
+  const { reselectPluginSkills } = await import("../src/commands/reselect.ts");
+  const result = await reselectPluginSkills({ name: "delivery", add: ["keep"], pluginsDir, gitRunner, activate: false });
+  assert.deepEqual(result.change.add, ["keep"]);
+  const lock = readLock(lockPath(pluginsDir));
+  assert.deepEqual(lock.plugins.delivery?.selection?.skills, ["keep"]);
+  assert.ok(lock.plugins.delivery?.selection?.components.includes("mcp"));
 });
 
 
@@ -177,4 +191,160 @@ test("local plugin rescans report skill bundle changes in the same result format
     { id: "local-plugin:local-skill", change: "modified", installed: true, selected: true, outcome: "applied" },
   ]);
   assert.match(renderUpdateReport(result, { verbose: true }).join("\n"), /local-plugin:local-skill.+modified/);
+});
+
+test("a pending local reselection owns its payload until runtime synchronization completes", async t => {
+  const root = mkdtempSync(join(tmpdir(), "adg-local-reselection-retry-"));
+  t.after(() => rmSync(root, { force: true, recursive: true }));
+  const store = join(root, "store");
+  const addLocal = async (name: string) => {
+    const plugin = join(root, name);
+    mkdirSync(join(plugin, ".agents"), { recursive: true });
+    writeFileSync(join(plugin, ".agents", ".plugin.json"), JSON.stringify({
+      schemaVersion: "adg.plugin/v1", name, version: "1.0.0", description: "Local fixture",
+    }));
+    for (const member of ["first", "second"]) {
+      const skill = join(plugin, "skills", member);
+      mkdirSync(skill, { recursive: true });
+      writeFileSync(join(skill, "SKILL.md"), "---\nname: " + member + "\ndescription: Test skill\n---\n");
+    }
+    await addPlugins({ spec: plugin, pluginsDir: store, skillsSubset: ["first"], activate: false });
+    return plugin;
+  };
+  const source = await addLocal("delivery");
+  const peer = await addLocal("peer");
+  const initial = readLock(lockPath(store));
+  initial.plugins.delivery!.selectionKnown = false;
+  writeLock(lockPath(store), initial);
+
+  let ready = false;
+  const installed = new Set<string>();
+  const sync: Agent["activate"] = ({ plugins }) => {
+    if (!ready) return { agent: "fixture", affected: [], skipped: false,
+      failures: [{ stage: "install", errorType: "TEST", message: "fixture runtime outage" }] };
+    plugins.forEach(name => installed.add(name));
+    return { agent: "fixture", affected: plugins, skipped: false };
+  };
+  const agent: Agent = {
+    id: "fixture", displayName: "Fixture", adaptTarget: "claude", available: () => true, detect: () => true,
+    inspectPlugins: () => [...installed].map(name => ({ id: name, name, installed: true, enabled: true })),
+    listInstalled: () => [...installed], activate: sync, refresh: sync,
+    deactivate: () => { throw new Error("Unexpected retirement"); },
+  };
+  const { reselectPluginSkills } = await import("../src/commands/reselect.ts");
+  const options = { pluginsDir: store, agents: [agent], activate: true };
+  const change = await reselectPluginSkills({ ...options, name: "delivery", add: ["second"] });
+  assert.equal(change.status, "pending-runtime");
+  const before = readLock(lockPath(store));
+  writeFileSync(join(source, "skills", "second", "guide.md"), "Delivery source changed during outage");
+  writeFileSync(join(peer, "skills", "first", "guide.md"), "Peer source changed during outage");
+
+  const still = await updatePlugins(options);
+  assert.ok(still.remote[0]?.pendingRuntime?.length);
+  assert.deepEqual(still.local.results.map(result => result.name), ["peer"]);
+  assert.deepEqual(readLock(lockPath(store)).plugins.delivery, before.plugins.delivery);
+
+  ready = true;
+  const resumed = await updatePlugins(options);
+  assert.equal(resumed.remote[0]?.resumed, true, JSON.stringify(resumed.remote[0]));
+  assert.ok(resumed.local.results.find(result => result.name === "delivery")?.changed);
+  assert.notEqual(readLock(lockPath(store)).plugins.delivery?.sourceHash, before.plugins.delivery?.sourceHash);
+});
+
+test("local update reports installed skill files after restoring unchanged source bytes", async t => {
+  const root = mkdtempSync(join(tmpdir(), "adg-local-skill-repair-"));
+  t.after(() => rmSync(root, { force: true, recursive: true }));
+  const plugin = join(root, "source");
+  const store = join(root, "store");
+  mkdirSync(join(plugin, ".agents"), { recursive: true });
+  mkdirSync(join(plugin, "skills", "real"), { recursive: true });
+  mkdirSync(join(plugin, "skills", "ghost"), { recursive: true });
+  writeFileSync(join(plugin, "skills", "ghost", "guide.md"), "Support files only");
+  writeFileSync(join(plugin, ".agents", ".plugin.json"), JSON.stringify({
+    schemaVersion: "adg.plugin/v1", name: "example", version: "1.0.0", description: "Fixture",
+    skills: ["./skills/real", "./skills/ghost"],
+  }));
+  writeFileSync(join(plugin, "skills", "real", "SKILL.md"), "---\nname: real\ndescription: A real skill\n---\n");
+  await addPlugins({ spec: plugin, pluginsDir: store, activate: false });
+  const first = await updatePlugins({ pluginsDir: store, activate: false });
+  assert.equal(first.local.results[0]?.skills?.find(skill => skill.id === "example:ghost")?.installed, false);
+
+  const entry = readLock(lockPath(store)).plugins.example!;
+  const installed = installedPluginDir(store, "example", entry.origin);
+  writeFileSync(join(installed, "skills", "real", "SKILL.md"), "Damaged installation");
+  const refreshed = (await updatePlugins({ pluginsDir: store, activate: false })).local.results[0]!;
+  assert.equal(refreshed.changed, false);
+  assert.equal(refreshed.runtimeRefreshRequired, true);
+  assert.ok(refreshed.skills?.some(skill => skill.id === "example:real" && skill.installed === true && skill.outcome === "applied"));
+  assert.equal(refreshed.skills?.find(skill => skill.id === "example:ghost")?.installed, false);
+});
+
+test("remote updates do not count a declared directory without SKILL.md as installed", async t => {
+  const { pluginsDir, gitRunner, options, upstream } = fixture(t);
+  await addPlugins({ ...options, plugins: ["delivery"], only: ["skills"] });
+  const plugin = join(upstream, "delivery");
+  mkdirSync(join(plugin, "skills", "ghost"));
+  writeFileSync(join(plugin, "skills", "ghost", "guide.md"), "Support files only");
+  writeFileSync(join(plugin, ".agents", ".plugin.json"), JSON.stringify({
+    schemaVersion: "adg.plugin/v1", name: "delivery", version: "2.0.0", description: "Fixture",
+    skills: ["./skills/keep", "./skills/old-skill", "./skills/ghost"],
+  }));
+  const result = (await updatePlugins({ pluginsDir, gitRunner, revisionResolver: () => revision, activate: false })).remote[0]!;
+  assert.deepEqual(result.updated, ["delivery"]);
+  assert.equal(result.skills?.find(skill => skill.id === "delivery:ghost")?.installed, false);
+});
+
+
+test("pending reselection prints a usable update command for a custom user-scoped store", async t => {
+  const root = mkdtempSync(join(tmpdir(), "adg-reselect-retry-help-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const plugin = join(root, "source");
+  const store = join(root, "custom store's plugins");
+  mkdirSync(join(plugin, ".agents"), { recursive: true });
+  writeFileSync(join(plugin, ".agents", ".plugin.json"), JSON.stringify({
+    schemaVersion: "adg.plugin/v1", name: "example", version: "1.0.0", description: "CLI fixture",
+  }));
+  for (const member of ["first", "second"]) {
+    const dir = join(plugin, "skills", member);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "SKILL.md"), "---\nname: " + member + "\ndescription: Test skill\n---\n");
+  }
+  await addPlugins({ spec: plugin, pluginsDir: store, skillsSubset: ["first"], activate: false });
+  const original = resolveAgents();
+  t.after(() => original.forEach(registerAgent));
+  let ready = false;
+  const scopes: AgentScope[] = [];
+  for (const agent of original) {
+    const installed = new Set<string>();
+    const sync: Agent["activate"] = ({ plugins, scope }) => {
+      scopes.push(scope);
+      if (!ready) return { agent: agent.id, affected: [], skipped: false,
+        failures: [{ stage: "install", errorType: "TEST", message: "Runtime unavailable" }] };
+      plugins.forEach(name => installed.add(name));
+      return { agent: agent.id, affected: plugins, skipped: false };
+    };
+    registerAgent({ id: agent.id, displayName: agent.displayName, adaptTarget: agent.adaptTarget,
+      detect: () => agent.id === "claude", available: () => agent.id === "claude",
+      inspectPlugins: () => [...installed].map(name => ({ id: name, name, installed: true, enabled: true })),
+      listInstalled: () => [...installed], activate: sync, refresh: sync, deactivate: sync });
+  }
+  const { runPlugins } = await import("../src/cli/handlers.ts");
+  const output: string[] = [];
+  const originalLog = console.log;
+  console.log = (...values) => output.push(values.join(" "));
+  try {
+    const flags = ["--dir", store, "--global"];
+    const pending = await runPlugins("reselect", ["example", "--skill", "second", "--yes", ...flags]);
+    assert.notEqual(pending.exitCode, 0);
+    const rendered = stripVTControlCharacters(output.join("\n"));
+    assert.match(rendered, /Runtime synchronization pending/i);
+    assert.ok(rendered.includes("adg plugins update --dir '" + store.replaceAll("'", "'\\''") + "' --global"));
+    assert.doesNotMatch(rendered, /adg plugins (sync|link)/);
+    ready = true;
+    const recovered = await runPlugins("update", ["--json", ...flags]);
+    assert.equal(recovered.exitCode, 0, output.join("\n"));
+    assert.ok(scopes.length >= 2 && scopes.every(scope => scope === "user"));
+  } finally {
+    console.log = originalLog;
+  }
 });

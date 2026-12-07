@@ -87,6 +87,24 @@ test("native marketplace rename chains carry a plugin across a changed skill nam
   assert.deepEqual(Object.keys(readLock(lockPath(s.pluginsDir)).plugins), ["current"]);
 });
 
+test("a catalog rename reports the retired skill even when both plugin candidates still exist", async t => {
+  const s = setup(t);
+  plugin(s.remote, "former", ["inspect"]);
+  await addPlugins({ ...s, agents: [] });
+  plugin(s.remote, "current", ["inspect"]);
+  mkdirSync(join(s.remote, ".claude-plugin"));
+  writeFileSync(join(s.remote, ".claude-plugin/marketplace.json"), JSON.stringify({
+    name: "ordinary", owner: { name: "Example" },
+    plugins: [{ name: "former", source: "./former" }, { name: "current", source: "./current" }],
+    renames: { former: "current" },
+  }));
+  const result = (await updatePlugins({ ...s, agents: [] })).remote[0]!;
+  assert.deepEqual(result.deleted, ["former"]);
+  assert.deepEqual(result.skills?.find(skill => skill.id === "former:inspect"), {
+    id: "former:inspect", change: "unchanged", installed: false, selected: false, outcome: "applied",
+  });
+});
+
 test("an empty third-party catalog can retire its last plugin inside update", async (t) => {
   const s = setup(t);
   plugin(s.remote, "former", ["inspect"]);

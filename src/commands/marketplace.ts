@@ -24,6 +24,7 @@ import type { UpdatePhase } from "../render/progress.ts";
 import type { PluginChanges } from "../plugin-changes.ts";
 import type { Span } from "@opentelemetry/api";
 import { recordTelemetryEvent } from "../telemetry.ts";
+import { withStoreMutex } from "../store-mutex.ts";
 
 /**
  * The marketplace layer is a *view* over installed plugins grouped by their
@@ -417,16 +418,24 @@ export async function updatePlugins(
   // Local-source / disk-edited plugins can't be re-fetched, but a rescan still
   // refreshes their lock/manifests/agents. Only run it on a full pass (no named
   // source) and only for the local bucket — remote ones were just re-fetched.
-  const localNames = opts.source ? [] : (allGroups.find((g) => !g.remote)?.installed ?? []);
-  const local: UpdateLockResult = localNames.length
-    ? updateLock(opts.pluginsDir, now, {
-        only: localNames,
-        resync: opts.activate,
-        scope: opts.agentScope,
-        agents: updateAgents,
-        ...(opts.onProgress ? { onProgress: opts.onProgress } : {}),
-      })
-    : { results: [], missing: [] };
+  const localCandidates = opts.source ? [] : (allGroups.find((g) => !g.remote)?.installed ?? []);
+  const rescan = (): { names: string[]; result: UpdateLockResult } => {
+    // Re-read journals after replay. A completed journal releases its payload;
+    // an incomplete journal still owns the installed bytes until runtime recovery.
+    const protectedNames = new Set(discoverPendingMigrations(opts.pluginsDir).flatMap(item => item.preparedNames));
+    const names = localCandidates.filter(name => !protectedNames.has(name));
+    const result = names.length ? updateLock(opts.pluginsDir, now, {
+      only: names,
+      resync: opts.activate,
+      scope: opts.agentScope,
+      agents: updateAgents,
+      ...(opts.onProgress ? { onProgress: opts.onProgress } : {}),
+    }) : { results: [], missing: [] };
+    return { names, result };
+  };
+  const { names: localNames, result: local } = localCandidates.length
+    ? await withStoreMutex(opts.pluginsDir, rescan)
+    : { names: [], result: { results: [], missing: [] } };
 
   const repairNames = [...new Set([...selectedGroups.flatMap((group) => group.installed), ...remote.flatMap((source) => [...source.updated, ...source.unchanged]), ...localNames])].filter(name => !managedByMigration.has(name));
   const currentLock = readLock(lockPath(opts.pluginsDir));

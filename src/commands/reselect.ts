@@ -111,7 +111,9 @@ export async function reselectPluginSkills(opts: ReselectOptions): Promise<Resel
     const requestedSkills = [...new Set([...priorSkills.filter(skill => skill !== opts.replace), ...want])].sort();
     const missing = requestedSkills.filter(skill => !contents.skills.includes(skill));
     if (missing.length) throw new Error("Other selected skills are missing from this source: " + missing.join(", "));
-    const skills = policy?.skills || (opts.replace && contents.skills.includes(opts.replace)) ? requestedSkills : undefined;
+    const restrictSkills = policy?.skills !== undefined || (policy && !policy.components.includes("skills"))
+      || (opts.replace && contents.skills.includes(opts.replace));
+    const skills = restrictSkills ? requestedSkills : undefined;
     const selection: PluginSelection | undefined = policy || skills ? {
       ...policy,
       components: [...new Set([...(policy?.components ?? COMPONENT_TYPES), "skills" as const])],

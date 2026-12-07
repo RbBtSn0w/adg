@@ -145,7 +145,7 @@ a `change` (`added`, `modified`, `removed`, `unchanged`, or `unknown`),
 A verified move may identify its predecessor in `migratedFrom`. A store result
 reports neither native registration nor loading by an existing session.
 
-`adg plugins reselect <plugin> --skill <name> --yes --json` returns
+`adg plugins reselect <plugin> --skill <name> --project --yes --json` returns
 `schemaVersion: "adg.plugins.reselect/v1"`, the `change` preview, a `status`,
 and the separate `agents` results. `--replace <old-name>` replaces one selected
 skill. A `pending-runtime` status may carry `pendingRuntime` details. Resume with

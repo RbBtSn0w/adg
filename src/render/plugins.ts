@@ -49,7 +49,7 @@ export function renderAgentReport(agents: AgentSyncResult[] | undefined, verb: s
     if (r.failures?.length || r.unverified?.length) out.push(ui.warn(`runtime synchronization pending in ${name}; run \`${opts.retryCommand ?? `adg plugins sync --target ${r.agent}`}\` to retry.`));
     if (r.unverified?.length) out.push(ui.warn(`installed, recovery unverified in ${name}: ${r.unverified.join(", ")}`));
     if (r.preservedDisabled?.length) out.push(ui.meta(`runtime disabled, preserved in ${name}: ${r.preservedDisabled.join(", ")}; use enable or sync to activate`));
-    else if (r.skipped)
+    else if (r.skipped && !(opts.retryCommand && (r.failures?.length || r.unverified?.length)))
       out.push(
         ui.warn(
           `note: \`${r.agent}\` CLI not found — run \`adg plugins link --target ${r.agent}\` after installing it.`,

@@ -4,7 +4,7 @@ import type { PluginCandidate } from "../deps.ts";
 import { folderHash } from "../hash.ts";
 import { readManifest } from "../manifest.ts";
 import { resolveSkillEntries } from "../skills.ts";
-import { verifiedInstalledPayload } from "../source-history.ts";
+import { verifiedInstalledSkillNames } from "../source-history.ts";
 import { resolveSelectionDependencies, type LockEntry, type PluginSelection } from "../types.ts";
 import { verifiedSource } from "./review-executables.ts";
 
@@ -42,6 +42,7 @@ export function describeSkillUpdate(options: {
   selection?: PluginSelection;
   review?: ReadonlySet<string>;
   candidateUnknown?: boolean;
+  retiring?: boolean;
   /** Already verified by a caller at the installed revision. */
   verifiedBaseline?: string;
 }): SkillUpdate[] {
@@ -50,9 +51,8 @@ export function describeSkillUpdate(options: {
   const current = candidate ? hashes(candidate) : new Map<string, string>();
   const prior = previous ? previous === candidate?.dir ? current : hashes(candidateAt(previous))
     : entry ? undefined : new Map<string, string>();
-  const installedDir = entry && verifiedInstalledPayload(store, name, entry);
-  const installed = installedDir ? pluginContents(installedDir, readManifest(installedDir)).skills : entry ? null : [];
-  const desired = candidate
+  const installed = entry ? verifiedInstalledSkillNames(store, name, entry) ?? null : [];
+  const desired = candidate && !options.retiring
     ? exposedContents(pluginContents(candidate.dir, candidate.manifest), resolveSelectionDependencies(candidate.manifest, selection)).skills
     : [];
   return [...new Set([...(prior?.keys() ?? []), ...current.keys(), ...(installed ?? [])])].sort().flatMap(skill => {

@@ -24,7 +24,7 @@ import {
   type MigrationDecisionRequest,
   type MigrationPlanOptions,
 } from "../upgrade-plan.ts";
-import { installedHistory, marketplaceRenames, recoverLegacyHistory, requestedSelectionKnown, sourceCatalogNames, verifiedInstalledPayload } from "../source-history.ts";
+import { installedHistory, marketplaceRenames, recoverLegacyHistory, requestedSelectionKnown, sourceCatalogNames, verifiedInstalledSkillNames } from "../source-history.ts";
 import { pluginComparisonHash, type PluginChanges } from "../plugin-changes.ts";
 import type { GitRunner } from "../sources.ts";
 import { sourceIntent } from "../source-intent.ts";
@@ -272,10 +272,11 @@ async function upgradeCandidates(
         !old.definition!.authorizedComponents!.includes(type) && inventory.find(item => item.name === name)!.contents[type].length)
         ? { components: old.definition.authorizedComponents } : undefined);
   };
-  const describeSkills = (names = group.installed, selections?: Map<string, PluginSelection | undefined>, review?: ReadonlySet<string>) =>
+  const describeSkills = (names = group.installed, selections?: Map<string, PluginSelection | undefined>,
+    review?: ReadonlySet<string>, retiring?: ReadonlySet<string>) =>
     names.flatMap(name => describeSkillUpdate({
       store: pluginsDir, name, entry: lock.plugins[name], candidate: candidates.get(name),
-      selection: selections?.has(name) ? selections.get(name) : existingSelectionFor(name), review,
+      selection: selections?.has(name) ? selections.get(name) : existingSelectionFor(name), review, retiring: retiring?.has(name),
     }));
   const needsDecision = (messages: string[], review?: ReadonlySet<string>): PluginUpdateSourceResult => ({
     ...base, actionRequired: messages, skills: describeSkills(undefined, undefined, review),
@@ -440,7 +441,7 @@ async function upgradeCandidates(
     }
   }
   let policyChanged = previous ? !isDeepStrictEqual(intent, previous) : Boolean(retained.size || permissions.reviewed);
-  const skills = describeSkills([...new Set([...group.installed, ...included])], materializedSelections);
+  const skills = describeSkills([...new Set([...group.installed, ...included])], materializedSelections, undefined, new Set(plan.retired));
   const stage = mkdtempSync(join(tmpdir(), "adg-upgrade-"));
   try {
     const prepared: PreparedMigrationPlugin[] = [];
@@ -575,8 +576,7 @@ async function upgradeCandidates(
     const after = readLock(lockPath(pluginsDir));
     const installedSkills = new Map(prepared.map(({ name }) => {
       const entry = after.plugins[name];
-      const dir = entry && verifiedInstalledPayload(pluginsDir, name, entry);
-      return [name, dir ? pluginContents(dir, readManifest(dir)).skills : undefined];
+      return [name, entry && verifiedInstalledSkillNames(pluginsDir, name, entry)];
     }));
     return {
       ...base,
