@@ -1,3 +1,5 @@
+import { confirm, isCancel } from "@clack/prompts";
+import { reselectPluginSkills } from "../commands/reselect.ts";
 import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { addPlugins } from "../commands/install.ts";
@@ -576,6 +578,41 @@ async function runPluginsVerb(verb: string, rest: string[], cmd: PluginCommand):
     }
     case "sync": {
       return handleSync(rest, cmd);
+    }
+    case "reselect": {
+      const { values, positionals } = parseVerb(verb, cmd.flags, rest);
+      const name = positionals[0];
+      if (positionals.length !== 1 || !name || !values.skill?.length)
+        fail("plugins reselect requires one installed plugin and at least one --skill.");
+      if ((!process.stdin.isTTY || values.json) && !values.yes)
+        fail("Pass --yes to confirm this skill change outside an interactive terminal.");
+      const sc = await resolveActionScope(values, verb);
+      const result = await reselectPluginSkills({
+        pluginsDir: sc.pluginsDir, name, add: values.skill, replace: values.replace, scope: sc.agentScope,
+        review: process.stdin.isTTY && !values.json ? reviewUpdate : undefined,
+        confirm: async change => {
+          if (!values.json) {
+            console.log(change.name + " (" + change.fromVersion + " → " + change.toVersion + ")");
+            if (change.add.length) console.log("  Add: " + change.add.join(", "));
+            if (change.remove.length) console.log("  Remove: " + change.remove.join(", "));
+            console.log("  Runtime targets: " + (change.targets.join(", ") || "none"));
+            if (!change.priorSelectionKnown) console.log("  Prior selection unknown; verified installed skills are preserved.");
+          }
+          if (values.yes) return true;
+          const answer = await confirm({ message: "Apply this selection change?", initialValue: false });
+          return !isCancel(answer) && answer === true;
+        },
+      });
+      if (values.json) console.log(JSON.stringify({ schemaVersion: "adg.plugins.reselect/v1", ...result }));
+      else {
+        console.log(ui.meta(result.status === "pending-runtime" ? "Runtime synchronization pending." : "Selection: " + result.status));
+        if (result.pendingRuntime?.length) console.log(ui.warn(sc.agentScope === "user"
+          ? "Run adg plugins update --global to resume in this scope."
+          : "Run adg plugins update with the same scope to resume."));
+        for (const line of renderAgentReport(result.agents, "re-synced")) console.log(line);
+      }
+      if (result.status === "cancelled") return commandOutcome("cancelled");
+      return result.status === "pending-runtime" ? commandOutcome("failure", "dependency") : runtimeOutcome(result.agents);
     }
     case "update":
       throw new Error("plugins update must be routed by runPlugins");

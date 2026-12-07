@@ -237,6 +237,7 @@ export const ADG_SAFE_POSITIONALS: ReadonlySet<string> = new Set([
   "marketplace",
   "cache",
   "import-skills",
+  "reselect",
   // PLUGIN_ALIASES
   "rm",
   "mp",

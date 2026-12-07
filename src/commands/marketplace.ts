@@ -1,3 +1,4 @@
+import { describeCurrentSkills, type SkillUpdate } from "./skill-update-report.ts";
 import { upgradeSource, publishUpgradeTransaction, UpdateCancelled, type ReviewUpdate } from "./source-upgrade.ts";
 import { ADAPTER_TARGETS } from "../adapters/index.ts";
 import { sourceIntent } from "../source-intent.ts";
@@ -158,6 +159,8 @@ export interface PluginUpdateSourceResult {
   available: string[];
   /** Source/store changes; runtime sync outcomes are reported separately in agents. */
   changes?: Array<PluginChanges & { name: string; runtimeRefreshRequired: boolean }>;
+  /** Verified source differences and effective selection, separate from runtime sync. */
+  skills?: SkillUpdate[];
   /** Set when the source could not be fetched; the message explains why. */
   failed?: string;
   migrated?: string[];
@@ -353,7 +356,9 @@ export async function updatePlugins(
       const remoteRevision = await probe?.(group.source, group.ref);
       if (!opts.all && !(opts.repair && policy?.deferredRecovery?.length) && revisions.length > 0 && remoteRevision && revisions.length === group.installed.length && revisions.every((revision) => revision === remoteRevision)) {
         await refreshProjections(group.installed);
+        const skills = group.installed.flatMap(name => describeCurrentSkills(opts.pluginsDir, name, lock.plugins[name]!));
         remote.push({ source: group.source, ...(group.ref ? { ref: group.ref } : {}), updated: [], unchanged: group.installed.filter(name => !policy?.retained?.includes(name)).sort(), retained: policy?.retained, deleted: [], available: [],
+          ...(skills.length ? { skills } : {}),
           ...(policy?.deferredRecovery?.length ? { deferredRecovery: [...new Set(policy.deferredRecovery.flatMap(item => item.skills))].sort() } : {}) });
         continue;
       }
@@ -435,6 +440,12 @@ export async function updatePlugins(
     removed: repairNames.filter(name => !currentLock.plugins[name]),
   })] : [];
   const agents = mergeAgentResults([remoteAgents, local.agents ?? [], repairs]);
+  const skillResults = [...remote, ...local.results].flatMap(item => item.skills ?? []);
+  if (skillResults.length) recordTelemetryEvent("adg.plugins.update.skill_report", {
+    "skill.count": skillResults.length,
+    "skill.review_required.count": skillResults.filter(skill => skill.outcome === "review-required").length,
+    "skill.not_selected.count": skillResults.filter(skill => skill.outcome === "not-selected").length,
+  }, opts.telemetrySpan);
   return { remote, local, agents };
 }
 

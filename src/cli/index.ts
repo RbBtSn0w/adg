@@ -43,6 +43,8 @@ export const FLAGS: Record<string, FlagSpec> = {
   author: { type: "string", hint: "<name>", help: "plugin author" },
   type: { type: "string", hint: "plugin|marketplace|all", help: "init: which .agents/ artifact to scaffold (default plugin)" },
   skill: { type: "string", short: "s", multiple: true, hint: "<name>", help: "skill name (init: seed one · add: limit to these)" },
+  replace: { type: "string", hint: "<name>", help: "replace this selected skill with the named skill" },
+  yes: { type: "boolean", short: "y", help: "confirm the specified skill selection change" },
   mcp: { type: "string", short: "m", multiple: true, hint: "<name>", help: "MCP server name (add: limit to these)" },
   only: { type: "string", hint: "<types>", help: "limit to these component types (skills,agents,commands,mcp,hooks,apps)" },
   as: { type: "string", hint: "<name>", help: "installed identity for a manifest-free structural source" },
@@ -71,6 +73,8 @@ export type ParsedValues = {
   description?: string;
   author?: string;
   skill?: string[];
+  replace?: string;
+  yes?: boolean;
   mcp?: string[];
   type?: string;
   as?: string;
@@ -179,6 +183,15 @@ export const PLUGIN_COMMANDS: Record<string, PluginCommand> = {
       "adg plugins update owner/repo           # just one source",
       "adg plugins update owner/repo --all     # include current additions once",
     ],
+  },
+  reselect: {
+    summary: "change skills in a single installed plugin",
+    synopsis: "adg plugins reselect <name> --skill <name> [--replace <old-skill>]",
+    blurb: "Use the installed source/ref and preserve other plugins, settings and runtime choices.\n"
+      + "Add the specified skills, or replace one current skill with one new skill.\n"
+      + "Review and confirm the change in a terminal, or pass --yes for an explicit non-interactive change.",
+    flags: ["skill", "replace", "yes", "json", ...SCOPE],
+    examples: ["adg plugins reselect formatter --skill format-check --replace format-old --global"],
   },
   remove: {
     summary: "uninstall a plugin",
