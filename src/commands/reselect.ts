@@ -179,6 +179,7 @@ export async function reselectPluginSkills(opts: ReselectOptions): Promise<Resel
     entry.state = old.state;
     entry.runtimeStates = old.runtimeStates;
     (intent.desiredSelections ??= {})[name] = selection ?? null;
+    if (origin.type === "github" && revision && revision !== old.resolvedRevision) intent.reconcilePending = true;
     intent.history = [...(intent.history ?? []).filter(item => item.name !== name), {
       name, origin: entry.origin, version: entry.version, sourceHash: entry.sourceHash, contents,
       selection: entry.selection, selectionKnown: known, evidence: known ? "selection" : "installed",

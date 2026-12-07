@@ -199,6 +199,8 @@ export interface SourceIntent {
   retained?: string[];
   /** Revision at which these explicitly retained owners were absent. */
   retainedAtRevision?: string;
+  /** A scoped install advanced a plugin without reconciling its source catalog. */
+  reconcilePending?: boolean;
   withDeps?: boolean;
   sparse?: string[];
   /** Verified installation inventories maintained by ADG for update recovery. */

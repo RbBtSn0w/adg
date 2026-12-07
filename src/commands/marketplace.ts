@@ -355,7 +355,9 @@ export async function updatePlugins(
       // A supplied transport owns its checkout, including offline fixtures.
       const probe = opts.revisionResolver ?? (opts.gitRunner ? undefined : resolveRemoteRevision);
       const remoteRevision = await probe?.(group.source, group.ref);
-      if (!opts.all && !(opts.repair && policy?.deferredRecovery?.length) && revisions.length > 0 && remoteRevision && revisions.length === group.installed.length && revisions.every((revision) => revision === remoteRevision)) {
+      if (!opts.all && !policy?.reconcilePending && !(opts.repair && policy?.deferredRecovery?.length)
+          && remoteRevision && revisions.length > 0 && revisions.length === group.installed.length
+          && revisions.every(revision => revision === remoteRevision)) {
         await refreshProjections(group.installed);
         const skills = group.installed.flatMap(name => describeCurrentSkills(opts.pluginsDir, name, lock.plugins[name]!));
         remote.push({ source: group.source, ...(group.ref ? { ref: group.ref } : {}), updated: [], unchanged: group.installed.filter(name => !policy?.retained?.includes(name)).sort(), retained: policy?.retained, deleted: [], available: [],

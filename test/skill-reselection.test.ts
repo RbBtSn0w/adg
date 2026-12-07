@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,6 +13,7 @@ import { installedPluginDir, lockPath } from "../src/paths.ts";
 import { renderUpdateReport } from "../src/render/plugins.ts";
 import { sourceIntent } from "../src/source-intent.ts";
 import type { GitRunner } from "../src/sources.ts";
+import { initTestGitRepo } from "./helpers.ts";
 import { spawnAdg } from "./sandbox-helpers.mjs";
 
 const source = "example/skill-fixture";
@@ -92,6 +94,52 @@ test("explicit single-plugin replacement preserves sibling, source subscription 
   for (const skill of ["old-skill", "unrelated"]) assert.ok(!existsSync(join(installed, "skills", skill, "SKILL.md")));
   assert.equal((await reselectPluginSkills(opts)).status, "unchanged");
   assert.deepEqual(readLock(lockPath(pluginsDir)), after);
+});
+
+
+test("ordinary update reconciles a followed source after reselection advances its only installed plugin", async t => {
+  const { install, change, pluginsDir, gitRunner, upstream } = fixture(t);
+  const peer = join(upstream, "peer");
+  rmSync(peer, { recursive: true });
+  initTestGitRepo(upstream);
+  const git = (...args: string[]) => execFileSync("git", ["-C", upstream, ...args], { encoding: "utf8" }).trim();
+  const commit = (message: string) => {
+    git("add", "--all");
+    git("-c", "core.hooksPath=" + join(upstream, ".git", "no-hooks"), "commit", "--quiet", "--no-gpg-sign", "-m", message);
+    return git("rev-parse", "HEAD");
+  };
+  const initialRevision = commit("Initial fixture");
+  await install();
+  const before = readLock(lockPath(pluginsDir));
+  assert.deepEqual(Object.keys(before.plugins), ["delivery"]);
+  assert.equal(before.plugins.delivery?.resolvedRevision, initialRevision);
+  assert.equal(sourceIntent(before, source)?.mode, "all");
+
+  change();
+  mkdirSync(join(peer, ".agents"), { recursive: true });
+  writeFileSync(join(peer, ".agents", ".plugin.json"), JSON.stringify({
+    schemaVersion: "adg.plugin/v1", name: "peer", version: "1.0.0", description: "New sibling",
+  }));
+  mkdirSync(join(peer, "skills", "peer-skill"), { recursive: true });
+  writeFileSync(join(peer, "skills", "peer-skill", "SKILL.md"), "---\nname: peer-skill\ndescription: Fixture skill\n---\n");
+  const currentRevision = commit("Add replacement skill and a sibling plugin");
+  const { reselectPluginSkills } = await import("../src/commands/reselect.ts");
+  const reselected = await reselectPluginSkills({
+    name: "delivery", add: ["new-skill"], replace: "old-skill", pluginsDir, gitRunner, activate: false,
+  });
+  assert.equal(reselected.status, "applied");
+  const after = readLock(lockPath(pluginsDir));
+  assert.deepEqual(Object.keys(after.plugins), ["delivery"]);
+  assert.equal(after.plugins.delivery?.resolvedRevision, currentRevision);
+
+  const options = { pluginsDir, gitRunner, revisionResolver: () => currentRevision, activate: false };
+  const updated = await updatePlugins(options);
+  assert.deepEqual(updated.remote[0]?.updated, ["peer"]);
+  const reconciled = readLock(lockPath(pluginsDir));
+  assert.deepEqual(reconciled.plugins.delivery?.selection?.skills, ["keep", "new-skill"]);
+  assert.equal(reconciled.plugins.peer?.resolvedRevision, currentRevision);
+  const repeated = await updatePlugins({ ...options, gitRunner: () => { assert.fail("A reconciled revision should not fetch again"); } });
+  assert.deepEqual(repeated.remote[0]?.unchanged, ["delivery", "peer"]);
 });
 
 

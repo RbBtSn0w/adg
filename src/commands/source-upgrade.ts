@@ -354,6 +354,7 @@ async function upgradeCandidates(
     }
   }
   const pendingMissing = missing.filter((name) => !retained.has(name) && !plan.retired.includes(name));
+  if (!pendingMissing.length) delete intent.reconcilePending;
   if (retained.size) {
     intent.retained = [...retained].sort();
     intent.retainedAtRevision = opts.revision;

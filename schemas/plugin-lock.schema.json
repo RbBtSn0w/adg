@@ -34,6 +34,10 @@
             "additionalProperties": {"anyOf": [{"$ref": "#/$defs/lockEntry/properties/selection"}, {"type": "null"}]}
           },
           "retainedAtRevision": {"type": "string"},
+          "reconcilePending": {
+            "type": "boolean",
+            "description": "The next update must reconcile this source catalog even if all installed plugin revisions match."
+          },
           "retained": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
           "executableDecisions": {"type": "object", "additionalProperties": {"type": "boolean"}},
           "deferredRecovery": {
