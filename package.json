@@ -72,8 +72,8 @@
     "conventional-changelog-conventionalcommits": "^9.3.1",
     "semantic-release": "^26.0.1",
     "typescript": "^7.0.2",
-    "@commitlint/lint": "21.2.4",
-    "@commitlint/config-conventional": "21.2.4",
+    "@commitlint/lint": "21.3.0",
+    "@commitlint/config-conventional": "21.3.0",
     "import-from-esm": "2.0.0",
     "publint": "0.3.25"
   },
