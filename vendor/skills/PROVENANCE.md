@@ -6,11 +6,31 @@ wrapped by `adg skills`.
 | Field | Value |
 |-------|-------|
 | Upstream repo | https://github.com/vercel-labs/skills |
-| npm package | `skills` (v1.7.4) |
-| Vendored commit | `31b74517250aec1d2a4be7801fa70b08535ad0e5` (tag `v1.7.4`) |
-| Vendored on | 2026-10-27 |
-| Previous vendoring | `c1755dd49618b02a4181495ee7404eec3d744c81` (v1.5.23), 2026-09-03 |
-| What was copied | `src/` (excluding `*.test.ts`) and `ThirdPartyNoticeText.txt` |
+| npm package | `skills` (v1.10.1) |
+| Vendored commit | `71e158fd4abf3aa2f1c9d51d06e83d74a1cfa862` (tag `v1.10.1`) |
+| Vendored on | 2026-12-13 |
+| Previous vendoring | `31b74517250aec1d2a4be7801fa70b08535ad0e5` (v1.7.4), 2026-10-27 |
+| What was copied | Runtime src (excluding tests and test-utils), package.json, MIT license and third-party notices |
+
+## Current integration
+
+[inventory.json](inventory.json) is the current patch register. Use the
+[maintenance procedure](../../docs/skills-evolution.md#maintainer-procedure-for-the-next-release)
+before importing another public release. GitHub receipts use the installed
+checkout or blob tree even when a branch moves during installation. Public
+API lookups stay on github.com under GH_HOST. OpenClaw use requires separate
+consent even if advisory audit is bypassed.
+
+The upstream API remains internal to ADG. The outer CLI still spawns one child.
+Update now calls the install pipeline in process. The old self-CLI resolver,
+argument forwarding and missing-entrypoint spans for nested updates are retired.
+GitHub auth uses explicit environment tokens and host-scoped gh api, never gh auth token.
+ADG retains XDG .agents paths, Git environment filtering, anonymous branch
+fallback before authentication, a clone-root SKILL.md boundary, one-value
+use --agent parsing, bounded OTel events and audit independent of telemetry.
+See the [integration plan](../../docs/skills-evolution.md) for compatibility and verification.
+
+## Historical notes (superseded where they differ from the current integration)
 
 ## Re-sync notes (v1.5.23 → v1.7.4, 2026-10-27)
 
@@ -184,7 +204,7 @@ Do not edit files under `src/` casually: keeping them close to upstream eases a
 future re-sync or clean-room replacement. ADG-side glue lives outside this
 directory.
 
-## Local patches (re-apply after any re-sync)
+## Historical patches through v1.7.4 (retired checklist)
 
 These integration contracts must be carried forward when re-vendoring. Some
 are now provided directly by upstream; retained local deviations are marked

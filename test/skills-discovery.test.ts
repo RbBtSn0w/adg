@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { discoverSkills } from "../vendor/skills/src/skills.ts";
+import { discoverSkills } from "../vendor/skills/src/skills/discovery.ts";
 import { tmp } from "./helpers.ts";
 
 test("full-depth discovery preserves distinct same-name skills once per location", async () => {

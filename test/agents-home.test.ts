@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-import { getSkillLockPath } from "../vendor/skills/src/skill-lock.ts";
-import { getAgentConfig } from "../vendor/skills/src/agents.ts";
+import { getSkillLockPath } from "../vendor/skills/src/lock/global.ts";
+import { agents } from "../vendor/skills/src/agents/definitions.ts";
 
 /**
  * Guards the `.agents/` core invariant against a future re-vendor of the
@@ -30,7 +30,7 @@ test("global skill lock resolves under .agents/ in both home and XDG modes", () 
 });
 
 test("universal agent shares the .agents/ home for global + project skills", () => {
-  const universal = getAgentConfig("universal");
+  const universal = agents.universal;
   // Project dir is upstream-correct and must stay the shared universal location.
   assert.equal(universal.skillsDir, ".agents/skills");
   // Global dir (import-time const; default/home env here) must mirror it under

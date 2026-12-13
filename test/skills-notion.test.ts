@@ -4,7 +4,7 @@ import { rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { SpanKind, trace } from "@opentelemetry/api";
 import { BasicTracerProvider, InMemorySpanExporter, SimpleSpanProcessor } from "@opentelemetry/sdk-trace-base";
-import { runNtnApi } from "../vendor/skills/src/notion-test.ts";
+import { runNtnApi } from "../vendor/skills/src/commands/notion-test.ts";
 import { tmp } from "./helpers.ts";
 
 test("Notion command failures record a bounded subprocess span", async () => {

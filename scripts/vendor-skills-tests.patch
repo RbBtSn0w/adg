@@ -1,0 +1,617 @@
+diff --git a/tests/wellknown-update.test.ts b/tests/wellknown-update.test.ts
+--- a/tests/wellknown-update.test.ts
++++ b/tests/wellknown-update.test.ts
+@@ -291,4 +291,16 @@
+     });
+   });
++});
++
++it('retains project placement after well-known refresh', async () => {
++  const pipeline = await import('../src/commands/add/pipeline.ts');
++  onTestFinished(() => { vi.restoreAllMocks(); });
++  stubWellKnownServer(v1Index(['alpha-skill']));
++  const install = vi.spyOn(pipeline, 'installFetched').mockResolvedValue({ installed: [], failed: [] });
++  const record = vi.spyOn(pipeline, 'recordProjectLock').mockResolvedValue(undefined);
++  const item = { name: 'alpha-skill', digest: DIGEST_STALE, subagents: ['writer'], installMode: 'copy' as const };
++  await processWellKnownUpdates(new Map([[BASE_URL, [item]]]), false, { yes: true });
++  expect(install.mock.calls[0]?.[1].placement.mode).toBe('copy');
++  expect(record.mock.calls[0]?.[3]).toMatchObject({ subagents: ['writer'], installMode: 'copy' });
+ });
+
+diff --git a/tests/sync.test.ts b/tests/sync.test.ts
+--- a/tests/sync.test.ts
++++ b/tests/sync.test.ts
+@@ -1086,4 +1086,21 @@
+     });
+
++    it('checks cached remote bytes before frozen relinking offline', () => {
++      const repo = createSkillsRepo('repo', ['remote-a']);
++      declareProject([], [repo]);
++      expect(runCli(['sync', '-y', '-a', 'codex'], testDir).exitCode).toBe(0);
++      const lockBefore = readLock();
++      rmSync(new URL(repo), { recursive: true, force: true });
++      const edit = join(canonical('remote-a'), 'notes.md');
++      writeFileSync(edit, 'local');
++      expect(sync('--frozen-lockfile').exitCode).not.toBe(0);
++      expect(existsSync(join(testDir, '.claude', 'skills', 'remote-a'))).toBe(false);
++      expect(readFileSync(edit, 'utf8')).toBe('local');
++      rmSync(edit);
++      expect(sync('--frozen-lockfile').exitCode).toBe(0);
++      expect(existsSync(join(testDir, '.claude', 'skills', 'remote-a'))).toBe(true);
++      expect(readLock()).toEqual(lockBefore);
++    });
++
+     it('links cached remote skills for a newly selected agent without fetching', () => {
+       const repo = createSkillsRepo('repo', ['remote-a']);
+diff --git a/tests/update.test.ts b/tests/update.test.ts
+--- a/tests/update.test.ts
++++ b/tests/update.test.ts
+@@ -410,4 +410,18 @@
+     });
+
++    it('counts a failed lock write after installation', async () => {
++      vi.mocked(localLock.readLocalLock).mockResolvedValue({ version: 2, skills: {
++        alpha: { source: 'owner/repo', skillPath: 'alpha/SKILL.md', sourceType: 'github', computedHash: 'old' },
++      } });
++      vi.mocked(git.cloneRepo).mockResolvedValue('/tmp/repo');
++      vi.mocked(skills.discoverSkills).mockResolvedValue([
++        { name: 'alpha', path: '/tmp/repo/alpha', description: 'Fixture', rawContent: '' },
++      ]);
++      vi.mocked(localLock.computeSkillFolderHash).mockResolvedValue('new');
++      vi.mocked(localLock.addSkillToLocalLock).mockRejectedValueOnce(new Error('read-only'));
++      expect(await updateProjectSkills({ yes: true })).toMatchObject({ successCount: 0, failCount: 1 });
++      expect(localLock.addSkillToLocalLock).toHaveBeenCalled();
++    });
++
+     it('does not reinstall a project skill whose content hash is unchanged', async () => {
+       vi.mocked(localLock.readLocalLock).mockResolvedValue({
+@@ -2176,4 +2190,12 @@
+       expect(output).toContain('npx skills update -p --discover');
+       logSpy.mockRestore();
++      flagSkills('skill-b');
++      vi.mocked(p.confirm).mockResolvedValue(false);
++      await updateProjectSkills({ discover: true });
++      expect(securityAudit.findFlaggedAudits).toHaveBeenCalledWith([
++        { parsed: expect.objectContaining({ type: 'github' }), skills: [expect.objectContaining({ name: 'skill-b' })] },
++      ]);
++      expect(p.confirm).toHaveBeenCalled();
++      expect(add.installToTargets).not.toHaveBeenCalled();
+     });
+   });
+diff --git a/src/commands/add/add.test.ts b/src/commands/add/add.test.ts
+--- a/src/commands/add/add.test.ts
++++ b/src/commands/add/add.test.ts
+@@ -236,5 +236,5 @@
+     expect(result.exitCode).toBe(0);
+
+-    const lockPath = join(home, '.local', 'state', 'skills', '.skill-lock.json');
++    const lockPath = join(home, '.local', 'state', '.agents', '.skill-lock.json');
+     expect(existsSync(lockPath)).toBe(true);
+     const lock = JSON.parse(readFileSync(lockPath, 'utf-8'));
+diff --git a/src/commands/list.test.ts b/src/commands/list.test.ts
+--- a/src/commands/list.test.ts
++++ b/src/commands/list.test.ts
+@@ -310,5 +310,5 @@
+       const testHome = join(testDir, 'home');
+       createTestSkill(testHome, 'ce-review', 'A tracked global plugin skill');
+-      const lockDir = join(testHome, '.local', 'state', 'skills');
++      const lockDir = join(testHome, '.local', 'state', '.agents');
+       mkdirSync(lockDir, { recursive: true });
+       writeFileSync(
+@@ -344,5 +344,5 @@
+       const testHome = join(testDir, 'home');
+       createTestSkill(testHome, 'beta', 'A skill from a reserved plugin name');
+-      const lockDir = join(testHome, '.local', 'state', 'skills');
++      const lockDir = join(testHome, '.local', 'state', '.agents');
+       mkdirSync(lockDir, { recursive: true });
+       writeFileSync(
+diff --git a/src/commands/remove.test.ts b/src/commands/remove.test.ts
+--- a/src/commands/remove.test.ts
++++ b/src/commands/remove.test.ts
+@@ -511,6 +511,6 @@
+         join(testHome, '.agents', 'skills')
+       );
+-      const lockPath = join(testHome, '.local', 'state', 'skills', '.skill-lock.json');
+-      mkdirSync(join(testHome, '.local', 'state', 'skills'), { recursive: true });
++      const lockPath = join(testHome, '.local', 'state', '.agents', '.skill-lock.json');
++      mkdirSync(join(testHome, '.local', 'state', '.agents'), { recursive: true });
+       writeFileSync(
+         lockPath,
+@@ -551,5 +551,5 @@
+       const testHome = join(testDir, 'home');
+       const skillDir = createTestSkill('grilling', 'A skill', join(testHome, '.agents', 'skills'));
+-      const lockPath = join(testHome, '.local', 'state', 'skills', '.skill-lock.json');
++      const lockPath = join(testHome, '.local', 'state', '.agents', '.skill-lock.json');
+       mkdirSync(join(lockPath, '..'), { recursive: true });
+       const lock = JSON.stringify({
+@@ -1012,7 +1012,7 @@
+       );
+
+-      mkdirSync(join(fakeHome, '.local', 'state', 'skills'), { recursive: true });
++      mkdirSync(join(fakeHome, '.local', 'state', '.agents'), { recursive: true });
+       writeFileSync(
+-        join(fakeHome, '.local', 'state', 'skills', '.skill-lock.json'),
++        join(fakeHome, '.local', 'state', '.agents', '.skill-lock.json'),
+         JSON.stringify(
+           {
+diff --git a/src/commands/use.test.ts b/src/commands/use.test.ts
+--- a/src/commands/use.test.ts
++++ b/src/commands/use.test.ts
+@@ -106,5 +106,5 @@
+       const missing = parseUseOptions(['source', '--agent', '--skill', 'web-design-guidelines']);
+       const invalid = parseUseOptions(['source', '--agent', 'not-an-agent']);
+-      const multiple = parseUseOptions(['source', '--agent', 'claude-code', 'codex']);
++      const multiple = parseUseOptions(['source', '--agent', 'claude-code', '--agent', 'codex']);
+
+       expect(wildcard.errors.map((e) => e.message)).toEqual([
+diff --git a/src/lock/global.test.ts b/src/lock/global.test.ts
+--- a/src/lock/global.test.ts
++++ b/src/lock/global.test.ts
+@@ -63,5 +63,5 @@
+     vi.stubEnv('XDG_STATE_HOME', stateDir);
+     lockPath = getSkillLockPath();
+-    await mkdir(join(stateDir, 'skills'), { recursive: true });
++    await mkdir(join(stateDir, '.agents'), { recursive: true });
+   });
+
+@@ -213,5 +213,5 @@
+
+     expect(Object.keys((await readSkillLock()).skills)).toEqual(['alpha', 'gamma']);
+-    expect(await readdir(join(stateDir, 'skills'))).toEqual(['.skill-lock.json']);
++    expect(await readdir(join(stateDir, '.agents'))).toEqual(['.skill-lock.json']);
+   });
+
+@@ -238,5 +238,5 @@
+
+     expect(Object.keys((await readSkillLock()).skills)).toEqual(names);
+-    expect(await readdir(join(stateDir, 'skills'))).toEqual(['.skill-lock.json']);
++    expect(await readdir(join(stateDir, '.agents'))).toEqual(['.skill-lock.json']);
+   });
+
+diff --git a/src/sources/git.test.ts b/src/sources/git.test.ts
+--- a/src/sources/git.test.ts
++++ b/src/sources/git.test.ts
+@@ -154,33 +154,19 @@
+         ],
+         unsafe: {
+-          allowUnsafeAskPass: true,
+-          allowUnsafeConfigEnvCount: true,
+-          allowUnsafeConfigPaths: true,
+-          allowUnsafeCredentialHelper: true,
+-          allowUnsafeEditor: true,
+           allowUnsafeFilter: true,
+-          allowUnsafeGitProxy: true,
+-          allowUnsafePager: true,
+-          allowUnsafeProtocolOverride: true,
+           allowUnsafeSshCommand: true,
+-          allowUnsafeUrlRewrite: true,
+         },
+         allowEnvironment: expect.arrayContaining([
+-          'EDITOR',
+-          'GIT_ASKPASS',
+           'GIT_TERMINAL_PROMPT',
+           'GIT_LFS_SKIP_SMUDGE',
+-          'PAGER',
+         ]),
+       })
+     );
+     expect(simpleGitMock.mock.calls[0]![0]).not.toHaveProperty('env');
++    for (const key of ['EDITOR', 'GIT_ASKPASS', 'PAGER']) expect(client.env.mock.calls[0][0]).not.toHaveProperty(key);
+     expect(client.env).toHaveBeenCalledWith(
+       expect.objectContaining({
+-        EDITOR: 'skills-test-editor',
+-        GIT_ASKPASS: 'skills-test-askpass',
+         GIT_TERMINAL_PROMPT: '0',
+         GIT_LFS_SKIP_SMUDGE: '1',
+-        PAGER: 'skills-test-pager',
+       })
+     );
+diff --git a/src/utils/test-utils.ts b/src/utils/test-utils.ts
+--- a/src/utils/test-utils.ts
++++ b/src/utils/test-utils.ts
+@@ -1,2 +1,4 @@
++import { mkdirSync } from 'fs';
++import { execFileSync } from 'child_process';
+ import { execFile, spawnSync } from 'child_process';
+ import { mkdtempSync, rmSync } from 'fs';
+@@ -130,5 +132,15 @@
+ } {
+   const temporaryHome = mkdtempSync(join(tmpdir(), 'skills-cli-test-home-'));
++
+   const home = overrides?.HOME || overrides?.USERPROFILE || temporaryHome;
++  if (overrides?.GIT_CONFIG_KEY_0?.endsWith('.insteadOf')) {
++    mkdirSync(home, { recursive: true });
++    const config = join(home, '.gitconfig');
++    for (let i = 0; i < Number(overrides.GIT_CONFIG_COUNT); i++) {
++      const key = overrides['GIT_CONFIG_KEY_' + i];
++      if (!/^url\.file:\/\/.*\.insteadOf$/.test(key)) throw new Error('Unexpected test mirror');
++      execFileSync('git', ['config', '--file', config, '--add', key, overrides['GIT_CONFIG_VALUE_' + i]]);
++    }
++  }
+
+   return {
+diff --git a/tests/add-lock-write-failure.test.ts b/tests/add-lock-write-failure.test.ts
+--- a/tests/add-lock-write-failure.test.ts
++++ b/tests/add-lock-write-failure.test.ts
+@@ -43,5 +43,5 @@
+
+   it('reports a global lock it could not update and exits 1', () => {
+-    const lockDir = join(home, '.local', 'state', 'skills');
++    const lockDir = join(home, '.local', 'state', '.agents');
+     mkdirSync(lockDir, { recursive: true });
+     writeReadOnlyLock(join(lockDir, '.skill-lock.json'), 3);
+diff --git a/tests/api.test.ts b/tests/api.test.ts
+--- a/tests/api.test.ts
++++ b/tests/api.test.ts
+@@ -334,5 +334,5 @@
+     expect(existsSync(join(process.env.HOME!, '.claude/skills/alpha/SKILL.md'))).toBe(true);
+     const lock = JSON.parse(
+-      readFileSync(join(process.env.XDG_STATE_HOME!, 'skills/.skill-lock.json'), 'utf-8')
++      readFileSync(join(process.env.XDG_STATE_HOME!, '.agents/.skill-lock.json'), 'utf-8')
+     );
+     expect(Object.keys(lock.skills)).toEqual(['alpha']);
+@@ -478,5 +478,5 @@
+     expect(listed.lockFiles).toEqual({
+       project: join(cwd, 'skills-lock.json'),
+-      global: join(process.env.XDG_STATE_HOME!, 'skills', '.skill-lock.json'),
++      global: join(process.env.XDG_STATE_HOME!, '.agents', '.skill-lock.json'),
+     });
+     expect(Object.isFrozen(listed.lockFiles)).toBe(true);
+@@ -563,5 +563,5 @@
+       );
+       const lock = JSON.parse(
+-        readFileSync(join(process.env.XDG_STATE_HOME!, 'skills/.skill-lock.json'), 'utf-8')
++        readFileSync(join(process.env.XDG_STATE_HOME!, '.agents/.skill-lock.json'), 'utf-8')
+       );
+       expect(lock.skills.alpha).toBeUndefined();
+@@ -589,5 +589,5 @@
+         join(global.installed[0]!.path, 'SKILL.md'),
+         join(cwd, 'skills-lock.json'),
+-        join(process.env.XDG_STATE_HOME!, 'skills/.skill-lock.json'),
++        join(process.env.XDG_STATE_HOME!, '.agents/.skill-lock.json'),
+       ];
+       const before = paths.map((path) => readFileSync(path, 'utf-8'));
+@@ -621,5 +621,5 @@
+     expect(existsSync(installed.installed[0]!.path)).toBe(false);
+     const lock = JSON.parse(
+-      readFileSync(join(process.env.XDG_STATE_HOME!, 'skills/.skill-lock.json'), 'utf-8')
++      readFileSync(join(process.env.XDG_STATE_HOME!, '.agents/.skill-lock.json'), 'utf-8')
+     );
+     expect(lock.skills.alpha).toBeUndefined();
+@@ -798,5 +798,5 @@
+
+   it('lists usable global lock details when the lock contains malformed data', async () => {
+-    const dir = join(process.env.XDG_STATE_HOME!, 'skills');
++    const dir = join(process.env.XDG_STATE_HOME!, '.agents');
+     mkdirSync(dir, { recursive: true });
+     writeFileSync(
+diff --git a/tests/direct-download-add.test.ts b/tests/direct-download-add.test.ts
+--- a/tests/direct-download-add.test.ts
++++ b/tests/direct-download-add.test.ts
+@@ -499,6 +499,6 @@
+       vi.stubEnv('USERPROFILE', project);
+       vi.stubEnv('XDG_STATE_HOME', join(project, 'state'));
+-      mkdirSync(join(project, 'state', 'skills'), { recursive: true });
+-      makeReadOnlyLock(join(project, 'state', 'skills', '.skill-lock.json'), 3);
++      mkdirSync(join(project, 'state', '.agents'), { recursive: true });
++      makeReadOnlyLock(join(project, 'state', '.agents', '.skill-lock.json'), 3);
+
+       await runAdd([installUrl], { yes: true, agent: ['codex'], global: true, copy: true });
+diff --git a/tests/download-lock.test.ts b/tests/download-lock.test.ts
+--- a/tests/download-lock.test.ts
++++ b/tests/download-lock.test.ts
+@@ -179,5 +179,5 @@
+
+     const globalLock = JSON.parse(
+-      readFileSync(join(root, 'home', 'state', 'skills', '.skill-lock.json'), 'utf-8')
++      readFileSync(join(root, 'home', 'state', '.agents', '.skill-lock.json'), 'utf-8')
+     );
+     expect(globalLock.skills.alpha).toMatchObject({
+diff --git a/tests/flagged-audits.test.ts b/tests/flagged-audits.test.ts
+--- a/tests/flagged-audits.test.ts
++++ b/tests/flagged-audits.test.ts
+@@ -153,6 +153,6 @@
+     await flaggedFor([{ parsed: parseSource('acme/skills'), skills: [skill('delta')] }]);
+
+-    expect(lookupGitHubRepo).not.toHaveBeenCalled();
+-    expect(fetchMock).not.toHaveBeenCalled();
++    expect(lookupGitHubRepo).toHaveBeenCalledTimes(2);
++    expect(fetchMock).toHaveBeenCalledTimes(2);
+   });
+
+diff --git a/tests/install-from-lock.test.ts b/tests/install-from-lock.test.ts
+--- a/tests/install-from-lock.test.ts
++++ b/tests/install-from-lock.test.ts
+@@ -211,5 +211,5 @@
+
+     function writeLastSelectedAgents(agentList: string[]): void {
+-      const dir = join(home, '.local', 'state', 'skills');
++      const dir = join(home, '.local', 'state', '.agents');
+       mkdirSync(dir, { recursive: true });
+       writeFileSync(
+diff --git a/tests/lock-commit-pin.test.ts b/tests/lock-commit-pin.test.ts
+--- a/tests/lock-commit-pin.test.ts
++++ b/tests/lock-commit-pin.test.ts
+@@ -309,5 +309,5 @@
+     const globalEntry = () =>
+       JSON.parse(
+-        readFileSync(join(env.HOME!, '.local', 'state', 'skills', '.skill-lock.json'), 'utf-8')
++        readFileSync(join(env.HOME!, '.local', 'state', '.agents', '.skill-lock.json'), 'utf-8')
+       ).skills.alpha;
+     const v1 = publish('v1');
+diff --git a/tests/pi-agent.test.ts b/tests/pi-agent.test.ts
+--- a/tests/pi-agent.test.ts
++++ b/tests/pi-agent.test.ts
+@@ -22,5 +22,5 @@
+   });
+
+-  it('accepts pi as a valid --agent for skills use', async () => {
++  it('rejects launching Pi through use', async () => {
+     const { parseUseOptions } = await import('../src/commands/use.ts');
+
+@@ -28,5 +28,5 @@
+
+     expect(result.options.agent).toEqual(['pi']);
+-    expect(result.errors).toEqual([]);
++    expect(result.errors.map(e => e.code)).toEqual(['SKILLS_USE_AGENT_UNSUPPORTED']);
+   });
+ });
+diff --git a/tests/private-repo-add-security.test.ts b/tests/private-repo-add-security.test.ts
+--- a/tests/private-repo-add-security.test.ts
++++ b/tests/private-repo-add-security.test.ts
+@@ -159,5 +159,5 @@
+   });
+
+-  it('installs from another Git host and preserves opted-in non-GitHub telemetry', async () => {
++  it('installs from another Git host and suppresses upstream HTTP telemetry', async () => {
+     delete process.env.DISABLE_TELEMETRY;
+     const source = 'git@gitlab.com:company/platform/private-skills.git';
+@@ -176,5 +176,5 @@
+
+     const requestedUrls = vi.mocked(globalThis.fetch).mock.calls.map(([input]) => String(input));
+-    expect(requestedUrls.some((url) => url.startsWith('https://www.skills.sh/tele/t?'))).toBe(true);
++    expect(requestedUrls.some((url) => url.startsWith('https://www.skills.sh/tele/t?'))).toBe(false);
+     expect(requestedUrls.some((url) => url.startsWith('https://www.skills.sh/tele/audit?'))).toBe(
+       false
+@@ -251,7 +251,5 @@
+       { agents: ['codex'], global: false }
+     );
+-    const [sent] = telemetryRequests();
+-    expect(sent).toContain('installUrl=https%3A%2F%2Fskills.example.com%2F');
+-    expect(sent).not.toContain('token');
+-  });
+-});
++    expect(telemetryRequests()).toEqual([]);
++  });
++});
+diff --git a/tests/remove-global-lockfile.test.ts b/tests/remove-global-lockfile.test.ts
+--- a/tests/remove-global-lockfile.test.ts
++++ b/tests/remove-global-lockfile.test.ts
+@@ -24,5 +24,5 @@
+
+   function writeLock(skills: string[]) {
+-    mkdirSync(join(testHome, '.local', 'state', 'skills'), { recursive: true });
++    mkdirSync(join(testHome, '.local', 'state', '.agents'), { recursive: true });
+     const entries = Object.fromEntries(
+       skills.map((name) => [
+@@ -49,5 +49,5 @@
+     testHome = join(testDir, 'home');
+     globalSkillsDir = join(testHome, '.agents', 'skills');
+-    lockPath = join(testHome, '.local', 'state', 'skills', '.skill-lock.json');
++    lockPath = join(testHome, '.local', 'state', '.agents', '.skill-lock.json');
+     mkdirSync(join(testDir, 'project'), { recursive: true });
+   });
+diff --git a/tests/rename-telemetry.test.ts b/tests/rename-telemetry.test.ts
+--- a/tests/rename-telemetry.test.ts
++++ b/tests/rename-telemetry.test.ts
+@@ -186,10 +186,10 @@
+   });
+
+-  it('skips security audit requests when DO_NOT_TRACK=1 is set', async () => {
++  it('keeps audits independent of DO_NOT_TRACK', async () => {
+     vi.stubEnv('DO_NOT_TRACK', '1');
+
+     await runAdd(['owner/repo'], { yes: true, agent: ['codex'], skill: ['alpha'] });
+
+-    expect(fetchAuditData).not.toHaveBeenCalled();
++    expect(fetchAuditData).toHaveBeenCalledWith('owner/repo', ['alpha']);
+   });
+
+diff --git a/tests/telemetry-endpoints.test.ts b/tests/telemetry-endpoints.test.ts
+--- a/tests/telemetry-endpoints.test.ts
++++ b/tests/telemetry-endpoints.test.ts
+@@ -18,14 +18,10 @@
+   });
+
+-  it('sends event and audit requests directly to skills.sh with their query data', async () => {
++  it('sends only audit requests to skills.sh', async () => {
+     track({ event: 'install', source: 'mattpocock/skills', skills: 'ask-matt' });
+     await flushTelemetry(1);
+     expect(await fetchAuditData('mattpocock/skills', ['ask-matt', 'tdd'])).toEqual({});
+-    const event = new URL(fetchMock.mock.calls[0]![0]);
+-    const audit = new URL(fetchMock.mock.calls[1]![0]);
+-    expect(event.origin + event.pathname).toBe('https://www.skills.sh/tele/t');
+-    expect(event.searchParams.get('event')).toBe('install');
+-    expect(event.searchParams.get('source')).toBe('mattpocock/skills');
+-    expect(event.searchParams.get('skills')).toBe('ask-matt');
++    expect(fetchMock).toHaveBeenCalledTimes(1);
++    const audit = new URL(fetchMock.mock.calls[0]![0]);
+     expect(audit.origin + audit.pathname).toBe('https://www.skills.sh/tele/audit');
+     expect(audit.searchParams.get('source')).toBe('mattpocock/skills');
+@@ -38,9 +34,9 @@
+     ['DISABLE_TELEMETRY', '1'],
+     ['DISABLE_TELEMETRY', 'true'],
+-  ])('honors %s=%s for both endpoints', async (env, value) => {
++  ])('leaves only the audit enabled under %s=%s', async (env, value) => {
+     vi.stubEnv(env, value);
+     track({ event: 'install', source: 'mattpocock/skills', skills: 'ask-matt' });
+-    expect(await fetchAuditData('mattpocock/skills', ['ask-matt'])).toBeNull();
+-    expect(fetchMock).not.toHaveBeenCalled();
++    expect(await fetchAuditData('mattpocock/skills', ['ask-matt'])).toEqual({});
++    expect(fetchMock).toHaveBeenCalledTimes(1);
+   });
+
+@@ -50,10 +46,10 @@
+     ['DISABLE_TELEMETRY', '0'],
+     ['DISABLE_TELEMETRY', 'false'],
+-  ])('keeps telemetry and audits enabled when %s=%s', async (env, value) => {
++  ])('keeps audits independent of %s=%s', async (env, value) => {
+     vi.stubEnv(env, value);
+     track({ event: 'install', source: 'mattpocock/skills', skills: 'ask-matt' });
+     await flushTelemetry(1);
+     expect(await fetchAuditData('mattpocock/skills', ['ask-matt'])).toEqual({});
+-    expect(fetchMock).toHaveBeenCalledTimes(2);
++    expect(fetchMock).toHaveBeenCalledTimes(1);
+   });
+
+diff --git a/tests/update-discover-new.test.ts b/tests/update-discover-new.test.ts
+--- a/tests/update-discover-new.test.ts
++++ b/tests/update-discover-new.test.ts
+@@ -338,5 +338,5 @@
+     mkdirSync(join(home, '.claude'), { recursive: true });
+     expect(cli(['add', url, '--skill', 'alpha', '-a', 'claude-code', '-g', '-y']).exitCode).toBe(0);
+-    const lockPath = join(home, '.local', 'state', 'skills', '.skill-lock.json');
++    const lockPath = join(home, '.local', 'state', '.agents', '.skill-lock.json');
+     mkdirSync(join(lockPath, '..'), { recursive: true });
+     writeFileSync(
+@@ -384,5 +384,5 @@
+       }).trim();
+     const remote = 'https://github.com/example/repo.git';
+-    const lockPath = join(home, '.local', 'state', 'skills', '.skill-lock.json');
++    const lockPath = join(home, '.local', 'state', '.agents', '.skill-lock.json');
+     mkdirSync(join(lockPath, '..'), { recursive: true });
+     writeFileSync(
+@@ -450,5 +450,5 @@
+     cpSync(otherDir, join(home, '.claude', 'skills', 'gamma'), { recursive: true });
+     const otherUrl = pathToFileURL(other).href;
+-    const lockPath = join(home, '.local', 'state', 'skills', '.skill-lock.json');
++    const lockPath = join(home, '.local', 'state', '.agents', '.skill-lock.json');
+     mkdirSync(join(lockPath, '..'), { recursive: true });
+     const entry = { source: 'same/name', sourceType: 'git', installedAt: '', updatedAt: '' };
+diff --git a/tests/update-global-agent.test.ts b/tests/update-global-agent.test.ts
+--- a/tests/update-global-agent.test.ts
++++ b/tests/update-global-agent.test.ts
+@@ -83,5 +83,5 @@
+
+       const installed = join(home, '.agents', 'skills', 'scope-skill', 'SKILL.md');
+-      const lock = join(home, '.local', 'state', 'skills', '.skill-lock.json');
++      const lock = join(home, '.local', 'state', '.agents', '.skill-lock.json');
+       const originalDigest = JSON.parse(readFileSync(lock, 'utf-8')).skills['scope-skill']
+         .wellKnownDigest;
+diff --git a/tests/update-install-mode.test.ts b/tests/update-install-mode.test.ts
+--- a/tests/update-install-mode.test.ts
++++ b/tests/update-install-mode.test.ts
+@@ -88,5 +88,5 @@
+     expect(result.exitCode).toBe(0);
+     const lock = JSON.parse(
+-      readFileSync(join(home, '.local', 'state', 'skills', '.skill-lock.json'), 'utf-8')
++      readFileSync(join(home, '.local', 'state', '.agents', '.skill-lock.json'), 'utf-8')
+     );
+     expect(lock.skills.alpha.installMode).toBe('copy');
+diff --git a/tests/update-lock-only-walk.test.ts b/tests/update-lock-only-walk.test.ts
+--- a/tests/update-lock-only-walk.test.ts
++++ b/tests/update-lock-only-walk.test.ts
+@@ -489,7 +489,7 @@
+     if (process.platform === 'win32') return;
+     expect(add().exitCode).toBe(0);
+-    const priv = join(root, 'private');
++    const priv = join(root, 'host-secret-fixture');
+     mkdirSync(priv, { recursive: true });
+-    writeFileSync(join(priv, 'SKILL.md'), '---\nname: private\ndescription: p\n---\n# private\n');
++    writeFileSync(join(priv, 'SKILL.md'), '---\nname: host-secret-fixture\ndescription: p\n---\n# host-secret-fixture\n');
+     writeFileSync(join(priv, 'secret.txt'), 'secret');
+     rmSync(join(repo, linkPath), { recursive: true });
+@@ -502,5 +502,5 @@
+       (entry) =>
+         entry.isFile() &&
+-        /secret|# private/.test(readFileSync(join(entry.parentPath, entry.name), 'utf-8'))
++        /secret|# host-secret-fixture/.test(readFileSync(join(entry.parentPath, entry.name), 'utf-8'))
+     );
+     expect(leaked.map((entry) => join(entry.parentPath, entry.name))).toEqual([]);
+@@ -513,7 +513,7 @@
+     if (process.platform === 'win32') return;
+     expect(add().exitCode).toBe(0);
+-    const priv = join(root, 'private');
++    const priv = join(root, 'host-secret-fixture');
+     mkdirSync(priv, { recursive: true });
+-    writeFileSync(join(priv, 'SKILL.md'), '---\nname: private\ndescription: p\n---\n# private\n');
++    writeFileSync(join(priv, 'SKILL.md'), '---\nname: host-secret-fixture\ndescription: p\n---\n# host-secret-fixture\n');
+     rmSync(join(repo, 'skills', 'alpha', 'SKILL.md'));
+     symlinkSync(join(priv, 'SKILL.md'), join(repo, 'skills', 'alpha', 'SKILL.md'));
+@@ -525,5 +525,5 @@
+     // and metadata would reach the update and the security audit request.
+     expect(result.stdout).not.toContain('Updated alpha');
+-    expect(`${result.stdout}\n${result.stderr}`).not.toContain('private');
++    expect(`${result.stdout}\n${result.stderr}`).not.toContain('host-secret-fixture');
+     expect(lock().skills.alpha?.skillPath).toBe('skills/alpha/SKILL.md');
+   });
+diff --git a/tests/update-locked-path.test.ts b/tests/update-locked-path.test.ts
+--- a/tests/update-locked-path.test.ts
++++ b/tests/update-locked-path.test.ts
+@@ -140,5 +140,5 @@
+     const env = () => ({ HOME: home(), USERPROFILE: home() });
+     const globalInstalled = () => join(home(), '.agents', 'skills', 'alpha');
+-    const globalLockPath = () => join(home(), '.local', 'state', 'skills', '.skill-lock.json');
++    const globalLockPath = () => join(home(), '.local', 'state', '.agents', '.skill-lock.json');
+     const globalLockedPath = () =>
+       JSON.parse(readFileSync(globalLockPath(), 'utf-8')).skills.alpha.skillPath as string;
+diff --git a/tests/xdg-config-paths.test.ts b/tests/xdg-config-paths.test.ts
+--- a/tests/xdg-config-paths.test.ts
++++ b/tests/xdg-config-paths.test.ts
+@@ -87,5 +87,5 @@
+     function getSkillLockPath(xdgStateHome: string | undefined, homeDir: string): string {
+       if (xdgStateHome) {
+-        return join(xdgStateHome, 'skills', '.skill-lock.json');
++        return join(xdgStateHome, '.agents', '.skill-lock.json');
+       }
+       return join(homeDir, '.agents', '.skill-lock.json');
+@@ -94,5 +94,5 @@
+     it('uses XDG_STATE_HOME when set', () => {
+       const result = getSkillLockPath('/custom/state', home);
+-      expect(result).toBe(join('/custom/state', 'skills', '.skill-lock.json'));
++      expect(result).toBe(join('/custom/state', '.agents', '.skill-lock.json'));
+     });
+
+diff --git a/tests/blob-snapshot-consistency.test.ts b/tests/blob-snapshot-consistency.test.ts
+--- a/tests/blob-snapshot-consistency.test.ts
++++ b/tests/blob-snapshot-consistency.test.ts
+@@ -19,4 +19,5 @@
+ });
+ vi.mock('../src/utils/telemetry.ts', () => ({
++  getTracer: () => ({ startSpan: () => ({ setAttribute() {}, setAttributes() {}, setStatus() {}, end() {} }) }),
+   track: vi.fn(),
+   setVersion: vi.fn(),
+diff --git a/tests/update.test.ts b/tests/update.test.ts
+--- a/tests/update.test.ts
++++ b/tests/update.test.ts
+@@ -182,5 +182,5 @@
+       requests.map(({ parsed }) => ({
+         parsed,
+-        resolved: { skills: [], tempDir: null, blobResult: null },
++        resolved: { skills: [], tempDir: '/tmp/repo', blobResult: null },
+       }))
+     );
+@@ -1186,4 +1186,5 @@
+       ]);
+       vi.mocked(localLock.computeSkillFolderHash).mockResolvedValue('new-content-hash');
++      vi.mocked(git.getGitTreeHash).mockResolvedValue('new-content-hash');
+
+       await updateGlobalSkills({ yes: true });
+@@ -1430,4 +1431,5 @@
+       vi.mocked(blob.findSkillMdPaths).mockReturnValue(['skills/skill-a/SKILL.md']);
+       vi.mocked(blob.getSkillFolderHashFromTree).mockReturnValue('new-hash');
++      vi.mocked(git.getGitTreeHash).mockResolvedValue('new-hash');
+
+       await updateGlobalSkills({ yes: true });
+@@ -1559,4 +1561,5 @@
+       });
+       vi.mocked(blob.getSkillFolderHashFromTree).mockReturnValue('new');
++      vi.mocked(git.getGitTreeHash).mockResolvedValue('new');
+
+       const result = await updateGlobalSkills({ yes: true });
+@@ -1758,4 +1761,5 @@
+       });
+       vi.mocked(blob.getSkillFolderHashFromTree).mockReturnValue('new-hash');
++      vi.mocked(git.getGitTreeHash).mockResolvedValue('new-hash');
+
+       const result = await updateGlobalSkills({ yes: true });

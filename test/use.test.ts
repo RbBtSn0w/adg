@@ -13,7 +13,7 @@ import {
   type AgentSpawn,
   type AgentProcess,
   type UseSkill,
-} from "../vendor/skills/src/use.ts";
+} from "../vendor/skills/src/commands/use.ts";
 
 function tmp(prefix = "adg-use-"): string {
   return mkdtempSync(join(tmpdir(), prefix));
@@ -24,7 +24,7 @@ function tmp(prefix = "adg-use-"): string {
 test("parseUseOptions: bare source", () => {
   const { source, options, errors } = parseUseOptions(["owner/repo"]);
   assert.deepEqual(source, ["owner/repo"]);
-  assert.deepEqual(options, {});
+  assert.ok(Object.values(options).every(value => value === undefined));
   assert.deepEqual(errors, []);
 });
 
@@ -41,12 +41,12 @@ test("parseUseOptions: --skill / -s consume one value", () => {
 
 test("parseUseOptions: --skill without a value errors", () => {
   const { errors } = parseUseOptions(["owner/repo", "--skill"]);
-  assert.ok(errors.some((e) => e.includes("requires a skill name")));
+  assert.ok(errors.some((e) => e.message.includes("requires a skill name")));
 });
 
 test("parseUseOptions: duplicate --skill errors", () => {
   const { errors } = parseUseOptions(["owner/repo", "-s", "a", "-s", "b"]);
-  assert.ok(errors.some((e) => e.includes("Only one --skill value")));
+  assert.ok(errors.some((e) => e.message.includes("Only one --skill value")));
 });
 
 test("parseUseOptions: --agent takes exactly one value and does not swallow the source", () => {
@@ -65,40 +65,40 @@ test("parseUseOptions: source before --agent also works", () => {
 
 test("parseUseOptions: repeated --agent is rejected", () => {
   const { errors } = parseUseOptions(["owner/repo", "--agent", "claude-code", "--agent", "codex"]);
-  assert.ok(errors.some((e) => e.includes("accepts exactly one agent")));
+  assert.ok(errors.some((e) => e.message.includes("accepts exactly one agent")));
 });
 
 test("parseUseOptions: unsupported agent reports the supported set", () => {
   const { errors } = parseUseOptions(["owner/repo", "--agent", "cursor"]);
-  const msg = errors.join("\n");
-  assert.ok(msg.includes("Unsupported agents"));
+  assert.equal(errors[0]?.code, "SKILLS_USE_AGENT_UNSUPPORTED");
+  const msg = String(errors[0]?.fix);
   assert.ok(msg.includes("claude-code"));
   assert.ok(msg.includes("codex"));
 });
 
 test("parseUseOptions: Pi remains installable but cannot be launched through use", () => {
   const { errors } = parseUseOptions(["owner/repo", "--agent", "pi"]);
-  assert.ok(errors.some((error) => error.includes("Unsupported agents")));
+  assert.ok(errors.some((error) => error.code === "SKILLS_USE_AGENT_UNSUPPORTED"));
 });
 
 test("parseUseOptions: '*' is rejected", () => {
   const { errors } = parseUseOptions(["owner/repo", "--agent", "*"]);
-  assert.ok(errors.some((e) => e.includes("does not support '*'")));
+  assert.ok(errors.some((e) => e.message.includes("does not support '*'")));
 });
 
 test("parseUseOptions: --agent without a value errors", () => {
   const { errors } = parseUseOptions(["owner/repo", "--agent"]);
-  assert.ok(errors.some((e) => e.includes("requires an agent name")));
+  assert.ok(errors.some((e) => e.message.includes("requires an agent name")));
 });
 
 test("parseUseOptions: boolean flags and unknown options", () => {
-  const ok = parseUseOptions(["owner/repo", "--full-depth", "--dangerously-accept-openclaw-risks", "-h"]);
+  const ok = parseUseOptions(["owner/repo", "--full-depth", "--bypass-audit", "-h"]);
   assert.equal(ok.options.fullDepth, true);
-  assert.equal(ok.options.dangerouslyAcceptOpenclawRisks, true);
+  assert.equal(ok.options.bypassAudit, true);
   assert.equal(ok.options.help, true);
 
   const bad = parseUseOptions(["owner/repo", "--nope"]);
-  assert.ok(bad.errors.some((e) => e.includes("Unknown option: --nope")));
+  assert.ok(bad.errors.some((e) => e.message.includes("Unknown option: --nope")));
 });
 
 // ---- buildUsePrompt ----

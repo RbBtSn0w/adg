@@ -174,7 +174,7 @@ export function gitErrorType(error: unknown, exitCode: number): string {
  * `SSH_ASKPASS` are neutralized for the same reason: an IDE-injected helper can
  * re-introduce an invisible interactive wait. Ordinary credential helpers
  * (`credential.helper`), proxies, and `SSH_AUTH_SOCK` are left alone, matching
- * the vendored fork's sanitization (see vendor/skills/src/git.ts).
+ * the vendored fork's sanitization (see vendor/skills/src/sources/git.ts).
  *
  * Deliberately NOT set: `GIT_SSH_COMMAND`. The environment variable outranks the
  * `core.sshCommand` git config, so defaulting it here would silently discard a

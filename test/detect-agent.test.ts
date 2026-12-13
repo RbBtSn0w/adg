@@ -5,8 +5,7 @@ import {
   getAgentType,
   detectAgent,
   isRunningInAgent,
-  getAgentName,
-} from "../vendor/skills/src/detect-agent.ts";
+} from "../vendor/skills/src/agents/detect.ts";
 
 /**
  * Guards the @vercel/detect-agent 1.x adapter. determineAgent() returns an
@@ -71,7 +70,7 @@ test("detectAgent: surfaces a detected agent and wires the projections", async (
     assert.ok(result.isAgent); // narrows the AgentResult discriminated union
     assert.equal(result.agent.name, "claude");
     assert.equal(await isRunningInAgent(), true);
-    assert.equal(await getAgentName(), "claude");
+    assert.equal((await detectAgent()).agent?.name, "claude");
     assert.equal(getAgentType(result.agent.name), "claude-code");
   } finally {
     for (const [key, value] of saved) {
