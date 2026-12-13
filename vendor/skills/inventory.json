@@ -34,7 +34,7 @@
     },
     "snapshots": {
       "kind": "fix",
-      "reason": "Preserve installed names as aliases across Git source renames. Compare transformed receipts only at Eve listing paths. Refresh discovered, downloaded and well-known Eve receipts. Verify frozen well-known bytes before installation, preserve well-known placement, audit discoveries, count installation failures, use installed checkout evidence, isolate remote root files, preserve transient progress and count failed sources.",
+      "reason": "Preserve installed names as aliases across Git source renames. Compare transformed receipts only at Eve listing paths. Refresh discovered, downloaded and well-known Eve receipts. Verify frozen well-known bytes before installation, preserve well-known placement, audit discoveries, count installation failures, use installed checkout evidence, isolate remote root files, preserve transient progress, verify interactive pruning and count failed sources.",
       "removeWhen": "Receipts, root file boundaries and progress match in add and update.",
       "tests": [
         "test/skills-folder-hash.test.ts",
@@ -125,7 +125,7 @@
   },
   "harness": {
     "scripts/check-vendor-upstream.mjs": "a6eabf81854433bab496810d81f7f41b56709662ef2430168806a3303de564db",
-    "scripts/vendor-skills-tests.patch": "5f1c2062f3b0b633aacf5b11d3c872ed0e2433e71576381c5c15b3bcef3b23c5"
+    "scripts/vendor-skills-tests.patch": "741a56bd80c54667d422d1023cd64903c8dd35a1853b38b46eb0cc7d906a0dd4"
   },
   "files": {
     "LICENSE": {
@@ -273,7 +273,7 @@
     },
     "src/commands/update/update.ts": {
       "upstream": "436368dfdbe950e85b00e47db616f92572db89d830bb460d87f6395e70b5b8f5",
-      "local": "36118fbf6f0788ec54a1003ca783497e4f71d86c2afca207e2d6e5bd87d92989",
+      "local": "45901e447ffb0d397f082799b1667a11ad923891fd3361eaf73892e53883b390",
       "patch": "snapshots"
     },
     "src/commands/use.ts": {

@@ -311,6 +311,7 @@ plugin sets — and adapt each to both Claude and Codex runtimes from one manife
 Quick start:
   adg plugins add <owner/repo>     install plugins from a source (guided in a terminal)
   adg plugins list                 see what's installed
+  adg recover --help               preview restoring a missing payload
   adg query skills check           verify local canonical skills offline
   adg update                       upgrade the ADG CLI itself
 

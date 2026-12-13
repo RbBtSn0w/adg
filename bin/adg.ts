@@ -21,6 +21,7 @@ import { ADAPTER_TARGETS } from "../src/adapters/index.ts";
 import { runPlugins } from "../src/cli/handlers.ts";
 import { getTracer, shutdownTelemetry, sanitizeArgs } from "../src/telemetry.ts";
 import { SpanKind, SpanStatusCode, propagation, context, type Span } from "@opentelemetry/api";
+import { withStoreMutex } from "../src/store-mutex.ts";
 import { runSubprocessSync } from "../src/subprocess.ts";
 import { commandOutcome, type CommandOutcome } from "../src/command-outcome.ts";
 
@@ -239,7 +240,7 @@ async function main(argv: string[]): Promise<number | void> {
     try {
       span.setAttribute("process.executable.name", "adg");
       span.setAttribute("process.pid", process.pid);
-      if (!["skills", "skill", "query"].includes(domain)) span.setAttribute("process.command_args", sanitizeArgs(["adg", ...argv]));
+      if (!["skills", "skill", "query", "recover"].includes(domain)) span.setAttribute("process.command_args", sanitizeArgs(["adg", ...argv]));
       span.setAttribute("adg.command.is_operation", telemetryCountsAsOperation(argv));
       const scope = rest.includes("--global") && rest.includes("--project")
         ? "both"
@@ -261,12 +262,15 @@ async function main(argv: string[]): Promise<number | void> {
       // socket so it cannot delay process exit).
       const currentVersion = getVersion();
       span.setAttribute("cli.version", currentVersion);
-      if (domain !== "query" && domain !== "update" && !(domain === "skills" && rest.some(arg => ["-q", "--quiet", "--json"].includes(arg)))) {
+      if (domain !== "recover" && domain !== "query" && domain !== "update" && !(domain === "skills" && rest.some(arg => ["-q", "--quiet", "--json"].includes(arg)))) {
         const latestVersion = checkForUpdate(currentVersion);
         if (latestVersion) process.stderr.write(formatUpdateNotice(currentVersion, latestVersion));
       }
 
       switch (domain) {
+        case "recover":
+          outcome = await (await import("../src/cli/recover.ts")).runRecover(argv.slice(1), span);
+          break;
         case "query":
           outcome = await (await import("../src/cli/query.ts")).runQuery(argv.slice(1), span);
           break;
@@ -280,7 +284,11 @@ async function main(argv: string[]): Promise<number | void> {
         case "skill":
           span.setAttribute("adg.command.domain", "skills");
           if (verb) span.setAttribute("adg.command.verb", verb);
-          outcome = runSkills(verb, rest);
+          // Interactive find can install. Read-only verbs never wait for a writer.
+          outcome = verb && SKILLS_OPERATIONS.has(verb) && !["check", "list", "ls", "use"].includes(verb)
+            && !wantsHelp(rest) && !rest.includes("--dry-run")
+            ? await withStoreMutex(process.cwd(), () => runSkills(verb, rest))
+            : runSkills(verb, rest);
           break;
         case "update":
           span.setAttribute("adg.command.domain", "update");
