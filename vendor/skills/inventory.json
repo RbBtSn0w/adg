@@ -34,7 +34,7 @@
     },
     "snapshots": {
       "kind": "fix",
-      "reason": "Preserve installed names as aliases across Git source renames. Refresh discovered, downloaded and well-known Eve receipts. Verify frozen well-known bytes before installation, preserve well-known placement, audit discoveries, count installation failures, use installed checkout evidence, isolate remote root files, preserve transient progress and count failed sources.",
+      "reason": "Preserve installed names as aliases across Git source renames. Compare transformed receipts only at Eve listing paths. Refresh discovered, downloaded and well-known Eve receipts. Verify frozen well-known bytes before installation, preserve well-known placement, audit discoveries, count installation failures, use installed checkout evidence, isolate remote root files, preserve transient progress and count failed sources.",
       "removeWhen": "Receipts, root file boundaries and progress match in add and update.",
       "tests": [
         "test/skills-folder-hash.test.ts",
@@ -324,7 +324,8 @@
     },
     "src/skills/list-state.ts": {
       "upstream": "148f9d93ad4bae72b33ea8a04fafd28846d2dfe2d49f1cd4cf9228df716c1b0e",
-      "local": "148f9d93ad4bae72b33ea8a04fafd28846d2dfe2d49f1cd4cf9228df716c1b0e"
+      "local": "0449425f88376d725b8addf88c8d180054a54b8d5c67b825236c380a5c6be23f",
+      "patch": "snapshots"
     },
     "src/skills/package-field.ts": {
       "upstream": "bce7f1b9cc5049fa491d2042eb3c9f6ce2ab4d97e0db9de7210f0c2b78aa4943",

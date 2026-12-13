@@ -1,4 +1,4 @@
-import type { InstalledSkill } from '../agents/installer.ts';
+import { getInstallPath, type InstalledSkill } from '../agents/installer.ts';
 import { getLockedSkillState } from '../lock/local.ts';
 import { sanitizeName } from './sanitize.ts';
 
@@ -10,6 +10,8 @@ export interface ListLockEntry {
   commit?: string;
   pluginName?: string;
   computedHash?: string;
+  eveHash?: string;
+  subagents?: string[];
   skillName?: string;
 }
 
@@ -38,9 +40,17 @@ export async function getSkillListState(
         const entry = getLockEntry(skill.name);
         if (!entry) return [skill, 'untracked'] as const;
         if (skill.scope === 'project' && entry.computedHash !== undefined) {
+          // A merged listing can include Eve while pointing at a shared directory.
+          const eveCopy = entry.eveHash && (
+            skill.canonicalPath === getInstallPath(skill.name, 'eve', { cwd }) ||
+            (Array.isArray(entry.subagents) && entry.subagents.some(eveSubagent =>
+              typeof eveSubagent === 'string' &&
+              skill.canonicalPath === getInstallPath(skill.name, 'eve', { cwd, eveSubagent })
+            ))
+          );
           const state = await getLockedSkillState(
             skill.name,
-            { computedHash: entry.computedHash },
+            { computedHash: eveCopy ? entry.eveHash! : entry.computedHash },
             cwd,
             skill.canonicalPath
           );

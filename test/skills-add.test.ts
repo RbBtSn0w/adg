@@ -434,3 +434,32 @@ for (const gitlab of [true, false]) test(gitlab ? "GitLab receipt restores its l
     assert.match(readFileSync(join(installed, "SKILL.md"), "utf8"), /Body/);
   });
 });
+
+test("list verifies the Eve receipt only at Eve targets", async () => {
+  const { getSkillListState } = await import("../vendor/skills/src/skills/list-state.ts");
+  const { computeSkillFolderHash } = await import("../vendor/skills/src/skills/hash.ts");
+  const cwd = tmp();
+  try {
+    const eve = join(cwd, "agent/skills/demo");
+    const sub = join(cwd, "agent/subagents/helper/skills/demo");
+    const shared = join(cwd, ".agents/skills/demo");
+    for (const folder of [eve, sub, shared]) {
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(join(folder, "SKILL.md"), "transformed");
+    }
+    const demo = { source: "fixture", sourceType: "git", computedHash: "portable",
+      eveHash: await computeSkillFolderHash(eve), subagents: ["helper"] };
+    const status = async (path: string) => {
+      const item = { name: "demo", description: "", path, canonicalPath: path,
+        scope: "project" as const, agents: ["eve" as const] };
+      return (await getSkillListState([item], { demo }, cwd, false)).statusOf(item);
+    };
+    assert.equal(await status(eve), "tracked");
+    assert.equal(await status(sub), "tracked");
+    assert.equal(await status(shared), "modified");
+    writeFileSync(join(eve, "SKILL.md"), "edited");
+    assert.equal(await status(eve), "modified");
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
