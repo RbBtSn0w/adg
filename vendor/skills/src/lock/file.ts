@@ -13,7 +13,6 @@ import {
   rename,
   stat,
   unlink,
-  writeFile,
 } from 'fs/promises';
 import type { Stats } from 'fs';
 import { constants } from 'fs';
@@ -116,8 +115,19 @@ export async function writeFileAtomic(path: string, content: string): Promise<vo
   // stale. Resolve it once here so every caller gets the same behaviour.
   const target = await realpath(path).catch(() => path);
   const tempPath = `${target}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
+  const previous = await stat(target).catch((error) => {
+    if (!isNodeErrorCode(error, 'ENOENT')) throw error;
+    return undefined;
+  });
+  // Never expose credentials via a default-umask temporary file.
+  const handle = await open(tempPath, 'wx', 0o600);
   try {
-    await writeFile(tempPath, content, 'utf-8');
+    try {
+      await handle.writeFile(content, 'utf-8');
+      if (previous && process.platform !== 'win32') await handle.chmod(previous.mode & 0o777);
+    } finally {
+      await handle.close();
+    }
     await renameWithWindowsRetry(tempPath, target);
   } catch (error) {
     await unlink(tempPath).catch(() => {});

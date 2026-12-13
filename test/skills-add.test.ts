@@ -230,3 +230,43 @@ test("a downloaded Eve update refreshes transformed receipts for removal", async
     rmSync(project, { recursive: true, force: true });
   }
 });
+
+test("well-known Eve installs retain portable hashes across frozen restore", async () => {
+  const project = tmp();
+  try {
+    const mock = join(project, "well-known.mjs");
+    const content = "---\nname: demo\ndescription: Fixture\nallowed-tools: Read\n---\nBody\n";
+    writeFileSync(mock, `
+      globalThis.fetch = async url => {
+        const path = new URL(url).pathname;
+        if (path === "/.well-known/skills/index.json") return Response.json({
+          skills: [{ name: "demo", description: "Fixture", files: ["SKILL.md"] }]
+        });
+        if (path === "/.well-known/skills/demo/SKILL.md") return new Response(${JSON.stringify(content)});
+        return new Response(null, { status: 404 });
+      };
+    `);
+    const run = (...args: string[]) => {
+      const { result } = spawnAdg(["skills", ...args, "--agent", "eve", "-y"], {
+        cwd: project, isolationRoot: join(project, "sandbox"), timeout: 30000,
+        env: { HOME: project, USERPROFILE: project, DISABLE_TELEMETRY: "1",
+          NODE_OPTIONS: "--import=" + pathToFileURL(mock).href },
+      });
+      assert.equal(result.status, 0, result.stderr + result.stdout);
+    };
+    run("add", "https://skills.example.com");
+    const path = join(project, "agent/skills/demo");
+    const { hashSkillFiles, computeSkillFolderHash } = await import("../vendor/skills/src/skills/hash.ts");
+    const lock = join(project, "skills-lock.json");
+    const before = readFileSync(lock, "utf8");
+    const entry = JSON.parse(before).skills.demo;
+    assert.equal(entry.computedHash, hashSkillFiles([{ path: "SKILL.md", content }]));
+    assert.equal(entry.eveHash, await computeSkillFolderHash(path));
+    rmSync(path, { recursive: true });
+    run("install", "--frozen-lockfile");
+    assert.equal(readFileSync(lock, "utf8"), before);
+    assert.equal(await computeSkillFolderHash(path), entry.eveHash);
+  } finally {
+    rmSync(project, { recursive: true, force: true });
+  }
+});

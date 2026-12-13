@@ -34,7 +34,7 @@
     },
     "snapshots": {
       "kind": "fix",
-      "reason": "Refresh downloaded Eve receipts. Verify frozen well-known bytes before installation, preserve well-known placement, audit discoveries, count installation failures, use installed checkout evidence, isolate remote root files, preserve transient progress and count failed sources.",
+      "reason": "Refresh downloaded and well-known Eve receipts. Verify frozen well-known bytes before installation, preserve well-known placement, audit discoveries, count installation failures, use installed checkout evidence, isolate remote root files, preserve transient progress and count failed sources.",
       "removeWhen": "Receipts, root file boundaries and progress match in add and update.",
       "tests": [
         "test/skills-folder-hash.test.ts",
@@ -65,7 +65,7 @@
     },
     "migration": {
       "kind": "storage",
-      "reason": "Serialize shared lock destinations, respect live lock owners, serialize writable migration with additions and reject array maps.",
+      "reason": "Preserve restricted lock modes. Serialize shared lock destinations, respect live lock owners, serialize writable migration with additions and reject array maps.",
       "removeWhen": "Concurrent migration preserves new entries and invalid shapes fail.",
       "tests": [
         "test/skills-lock-migration.test.ts"
@@ -204,7 +204,7 @@
     },
     "src/commands/add/pipeline.ts": {
       "upstream": "b37990f4b60f0d17527500b16a7ac88933478b7149726ee217d2f1dfd5d0f16e",
-      "local": "39576d6a9c960ea09b20357eecc30e6f13a4b33ff004870b77853170c6e5f4f9",
+      "local": "c8df86161f08768500963684a37558aca1662cad4c8110a33f12855271f43017",
       "patch": "snapshots"
     },
     "src/commands/add/targets.ts": {
@@ -213,7 +213,7 @@
     },
     "src/commands/add/well-known.ts": {
       "upstream": "a6a247b4bc21732706f2ca7ecfd4e929c3719776b5ae715b85dc03e9db01a022",
-      "local": "c712edfc401bac9ad9e7ccf111acf89fba7a1d8eca6c1a4aba0576043b452db1",
+      "local": "e8a81f468949b963393f612727707b9bf19649be435d8044fddd3c6028e6c20c",
       "patch": "snapshots"
     },
     "src/commands/args.ts": {
@@ -290,7 +290,7 @@
     },
     "src/lock/file.ts": {
       "upstream": "227cffa20ff78423f168402f667c591415e320c6dd9d4e46d95ad37c652cf4ec",
-      "local": "7d01baeece15653fca00c4a7f0c12f8200fc56b4f2ae80febe820266d100081a",
+      "local": "1cd79b9dcdfe3ee7ba27b1f7216a9c6db803e0dbcd4ec3675fb00f6c73cba067",
       "patch": "migration"
     },
     "src/lock/global.ts": {

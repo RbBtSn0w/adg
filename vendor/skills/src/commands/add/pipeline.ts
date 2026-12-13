@@ -797,7 +797,7 @@ export async function collectInstalled(
       results.find((r) => r.success && r.skill === name && (!r.skipped || r.canonicalPath)) ??
       results.find((r) => r.success && r.skill === name);
     if (target) {
-      const hash = await installedSkillHash(skill, target);
+      const hash = await sourceSkillHash(skill);
       installed.push({ skill, hash, ...await eveReceipt(results, name, hash) });
     }
   }
@@ -1152,13 +1152,6 @@ function hashInstalledFiles(skill: Skill, files: HashedFile[]): string {
         : file
     )
   );
-}
-
-/** Well-known skills have no source folder, so hash the installed copy like runAdd does. */
-function installedSkillHash(skill: Skill, target: TargetInstallResult): Promise<string> {
-  return isWellKnownSourceSkill(skill)
-    ? computeSkillFolderHash(target.canonicalPath || target.path)
-    : sourceSkillHash(skill);
 }
 
 // Cleanup helper

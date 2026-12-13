@@ -19,7 +19,6 @@ import {
   addSkillToLocalLock,
   getLocalLockPath,
   readLocalLock,
-  computeSkillFolderHash,
 } from '../../lock/local.ts';
 import type { Skill, AgentType, Spinner } from '../../types.ts';
 import { type BlobSkill } from '../../sources/blob.ts';
@@ -30,6 +29,7 @@ import {
 } from '../../sources/skills-sh.ts';
 import {
   installedGitHubHash,
+  collectInstalled,
   fetchSources,
   getLockSource,
   getSkillRepoPaths,
@@ -516,16 +516,17 @@ export async function handleWellKnownSkills(
 
   spinner.start('Installing skills…');
 
+  const candidates = selectedSkills.map((wellKnown) => ({
+    name: wellKnown.installName,
+    description: wellKnown.description,
+    path: '',
+    rawContent: wellKnown.content,
+    wellKnown,
+    ...(renamedFrom !== undefined && { renamedFrom }),
+  }));
   const results = await installToTargets(
     { skills: [], tempDir: null, blobResult: null },
-    selectedSkills.map((wellKnown) => ({
-      name: wellKnown.installName,
-      description: wellKnown.description,
-      path: '',
-      rawContent: wellKnown.content,
-      wellKnown,
-      ...(renamedFrom !== undefined && { renamedFrom }),
-    })),
+    candidates,
     {
       global: installGlobally,
       targets: targetAgents.map((agent) => ({ agent })),
@@ -578,15 +579,12 @@ export async function handleWellKnownSkills(
 
   // Add to local lock file for project-scoped installs
   if (successful.length > 0 && !installGlobally) {
-    for (const skill of selectedSkills) {
+    for (const candidate of candidates) {
+      const skill = candidate.wellKnown;
       if (successfulSkillNames.has(skill.installName)) {
         try {
-          const matchingResult = successful.find(
-            (r) => r.skill === skill.installName && (!r.skipped || r.canonicalPath)
-          );
-          const installDir = matchingResult?.canonicalPath || matchingResult?.path;
-          if (installDir) {
-            const computedHash = await computeSkillFolderHash(installDir);
+          const [receipt] = await collectInstalled([candidate], results);
+          if (receipt) {
             await addSkillToLocalLock(
               skill.installName,
               {
@@ -594,7 +592,8 @@ export async function handleWellKnownSkills(
                 sourceUrl: url,
                 sourceType: 'well-known',
                 ...(renamedFrom !== undefined && { skillName: renamedFrom }),
-                computedHash,
+                computedHash: receipt.hash,
+                ...(receipt.eveHash && { eveHash: receipt.eveHash }),
                 wellKnownDigest: computeWellKnownSkillDigest(skill),
               },
               cwd

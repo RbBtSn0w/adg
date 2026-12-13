@@ -198,3 +198,21 @@ test("frozen well-known hashes use the installed alias without rewriting support
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("atomic replacement retains restricted permissions through a shared lock link", async () => {
+  const { writeFileAtomic } = await import("../vendor/skills/src/lock/file.ts");
+  const { statSync, lstatSync } = await import("node:fs");
+  const root = tmp();
+  try {
+    const file = join(root, "shared.json"), link = join(root, "skills-lock.json");
+    writeFileSync(file, "{}", { mode: 0o600 });
+    symlinkSync(file, link, "file");
+    const before = statSync(file).mode & 0o777;
+    await writeFileAtomic(link, '{"version":2}');
+    assert.equal(statSync(file).mode & 0o777, before);
+    assert.ok(lstatSync(link).isSymbolicLink());
+    assert.equal(readFileSync(file, "utf8"), '{"version":2}');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
