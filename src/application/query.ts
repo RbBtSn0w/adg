@@ -1,4 +1,4 @@
-import { lstatSync, readFileSync, readdirSync } from "node:fs";
+import { lstatSync, statSync, readFileSync, readdirSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import type { Span } from "@opentelemetry/api";
 import { computeSkillFolderHash } from "../../vendor/skills/src/skills/hash.ts";
@@ -95,7 +95,7 @@ class Unsupported extends Error {}
 function skills(dir: string, file: string, global: boolean): Entry[] {
   const stat = lstatSync(file, { throwIfNoEntry: false });
   if (!stat) return [];
-  if (!stat.isFile()) throw Error("Invalid skills lock");
+  if (!(stat.isSymbolicLink() ? statSync(file) : stat).isFile()) throw Error("Invalid skills lock");
   const lock = JSON.parse(readFileSync(file, "utf8"));
   if (!(global ? [1, 2, 3] : [1, 2]).includes(lock.version)) throw new Unsupported();
   if (!lock.skills || typeof lock.skills !== "object" || Array.isArray(lock.skills)) throw Error("Invalid map");
@@ -119,15 +119,19 @@ function discover(dir: string, domain: Domain, known: Entry[]): Item[] {
   for (const name of children(dir, domain === "skills")) {
     const path = join(dir, name);
     if (paths.has(path) || !safeSegment(name)) continue;
-    if (domain === "skills") {
-      if (lstatSync(path).isSymbolicLink()) items.push({ name, state: "unknown", reason: "link" });
-      else if (lstatSync(join(path, "SKILL.md"), { throwIfNoEntry: false })?.isFile()) items.push({ name, state: "untracked" });
-    } else if (findManifestFile(path)) items.push({ name, state: "untracked" });
-    else for (const nested of children(path)) {
-      const candidate = join(path, nested);
-      if (safeSegment(nested) && !paths.has(candidate) && findManifestFile(candidate)) {
-        items.push({ name: nested, state: "untracked" });
+    try {
+      if (domain === "skills") {
+        if (lstatSync(path).isSymbolicLink()) items.push({ name, state: "unknown", reason: "link" });
+        else if (lstatSync(join(path, "SKILL.md"), { throwIfNoEntry: false })?.isFile()) items.push({ name, state: "untracked" });
+      } else if (findManifestFile(path)) items.push({ name, state: "untracked" });
+      else for (const nested of children(path)) {
+        const candidate = join(path, nested);
+        if (safeSegment(nested) && !paths.has(candidate) && findManifestFile(candidate)) {
+          items.push({ name: nested, state: "untracked" });
+        }
       }
+    } catch {
+      items.push({ name, state: "unknown", reason: "unreadable" });
     }
   }
   return items;
@@ -181,7 +185,12 @@ export async function query(ctx: Context, request: Request) {
       ctx.progress?.(items.length);
     }
     if (ctx.signal?.aborted) return finish("cancelled");
-    if (operation === "discover" || operation === "check") items.push(...discover(dir, domain, rows));
+    if (operation === "discover" || operation === "check") {
+      for (const item of discover(dir, domain, rows)) {
+        if (item.reason === "unreadable") failed++;
+        items.push(item);
+      }
+    }
     if (failed) return finish(failed === items.length ? "failure" : "partial");
     if (!items.length && (operation === "resolve" || operation === "inspect")) return finish("action-required");
     if (operation === "check" || operation === "inspect") {

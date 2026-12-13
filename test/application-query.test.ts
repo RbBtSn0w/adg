@@ -105,3 +105,42 @@ test("skill names remain display labels and only sanitized paths address the sto
   writeFileSync(file, JSON.stringify({ version: 2, skills: { "Team/Demo": {}, "team:demo": {} } }));
   assert.equal((await inspect()).status, "failure");
 });
+
+test("query follows shared lock files while rejecting non-file destinations", async () => {
+  const ctx = context();
+  const file = join(ctx.cwd, "skills-lock.json");
+  const shared = join(ctx.home, "shared.json");
+  writeFileSync(shared, JSON.stringify({ version: 2, skills: { demo: {} } }));
+  symlinkSync(shared, file, "file");
+  const list = () => query(ctx, { domain: "skills", operation: "list" });
+  assert.deepEqual((await list()).items, [{ name: "demo", state: "missing" }]);
+  rmSync(shared);
+  assert.equal((await list()).status, "failure");
+  mkdirSync(shared);
+  assert.equal((await list()).status, "failure");
+});
+
+test("discovery retains readable siblings on a per-entry error", async t => {
+  if (process.platform === "win32" || process.getuid?.() === 0) return t.skip("requires Unix permission enforcement");
+  const { chmodSync } = await import("node:fs");
+  const ctx = context();
+  const dir = join(ctx.cwd, ".agents/skills");
+  for (const name of ["alpha", "beta", "zeta"]) {
+    mkdirSync(join(dir, name), { recursive: true });
+    writeFileSync(join(dir, name, "SKILL.md"), "ok");
+  }
+  chmodSync(join(dir, "beta"), 0);
+  try {
+    for (const operation of ["discover", "check"] as const) {
+      const result = await query(ctx, { domain: "skills", operation });
+      assert.equal(result.status, "partial");
+      assert.deepEqual(result.items.sort((a, b) => a.name.localeCompare(b.name)), [
+        { name: "alpha", state: "untracked" },
+        { name: "beta", state: "unknown", reason: "unreadable" },
+        { name: "zeta", state: "untracked" },
+      ]);
+    }
+  } finally {
+    chmodSync(join(dir, "beta"), 0o700);
+  }
+});
