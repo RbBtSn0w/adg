@@ -30,6 +30,7 @@ export interface UseOptions {
   agent?: string[];
   fullDepth?: boolean;
   bypassAudit?: boolean;
+  dangerouslyAcceptOpenclawRisks?: boolean;
   help?: boolean;
 }
 
@@ -109,6 +110,7 @@ const SUPPORTED_USE_AGENTS = Object.keys(USE_AGENT_CONFIGS) as AgentType[];
 const USE_OPTIONS = {
   help: { type: 'boolean', short: 'h' },
   'full-depth': { type: 'boolean' },
+  'dangerously-accept-openclaw-risks': { type: 'boolean' },
   'bypass-audit': { type: 'boolean' },
   skill: { type: 'string', short: 's', value: 'a skill name' },
   agent: { type: 'string', short: 'a', value: 'an agent name' },
@@ -119,6 +121,7 @@ export function parseUseOptions(args: string[]): ParseUseOptionsResult {
   const options: UseOptions = {
     help: values.help,
     fullDepth: values['full-depth'],
+    dangerouslyAcceptOpenclawRisks: values['dangerously-accept-openclaw-risks'],
     bypassAudit: values['bypass-audit'],
     skill: values.skill?.[0],
     agent: values.agent,
@@ -209,6 +212,11 @@ export async function runUse(
 
     const source = sourceArgs[0]!;
     const parsed = parseSource(source);
+
+    if (getOwnerRepo(parsed)?.split('/')[0]?.toLowerCase() === 'openclaw' &&
+        !options.dangerouslyAcceptOpenclawRisks) {
+      fail('OpenClaw submissions run with agent permissions. Review the source before using --dangerously-accept-openclaw-risks.');
+    }
 
     const selector = resolveSelector(parsed.skillFilter, options.skill);
     const includeInternal = selector !== undefined;
@@ -407,6 +415,7 @@ Options:
   -s, --skill <skill>   Select the skill to use
   -a, --agent <agent>   Start one supported agent interactively (${SUPPORTED_USE_AGENTS.join(', ')})
   --full-depth          Search nested directories like skills add --full-depth
+  --dangerously-accept-openclaw-risks  Allow unverified OpenClaw submissions
   --bypass-audit        Skip skills.sh security audit checks
   -h, --help            Show this help message
 

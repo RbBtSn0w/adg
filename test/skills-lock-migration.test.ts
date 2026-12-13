@@ -70,3 +70,21 @@ test("sync stops before pruning when a root manifest is invalid or escapes the p
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("concurrent writable migration cannot replace a newer entry", async () => {
+  const { addSkillToLocalLock } = await import("../vendor/skills/src/lock/local.ts");
+  const project = tmp();
+  try {
+    const dir = join(project, ".agents", "skills", "fixture");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "SKILL.md"), "old");
+    const entry = { source: "example/repo", sourceType: "github",
+      computedHash: await computeLegacySkillFolderHash(dir) };
+    writeFileSync(join(project, "skills-lock.json"), JSON.stringify({ version: 1, skills: { fixture: entry } }));
+    await Promise.all([readLocalLock(project, { persistMigration: true }),
+      addSkillToLocalLock("added", entry, project)]);
+    assert.deepEqual(Object.keys((await readLocalLock(project)).skills), ["added", "fixture"]);
+  } finally {
+    rmSync(project, { recursive: true, force: true });
+  }
+});

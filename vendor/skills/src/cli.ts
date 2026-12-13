@@ -188,6 +188,7 @@ ${BOLD}Add Options:${RESET}
   --bypass-audit         Skip skills.sh security audit checks
 
 ${BOLD}Use Options:${RESET}
+  --dangerously-accept-openclaw-risks  Allow unverified OpenClaw submissions
   -s, --skill <skill>    Specify the skill to use
   -a, --agent <agent>    Start one supported agent interactively
   --full-depth           Search all subdirectories even when a root SKILL.md exists

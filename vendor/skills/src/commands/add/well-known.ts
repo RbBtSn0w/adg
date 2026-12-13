@@ -14,7 +14,7 @@ import {
   type WellKnownSkill,
   type DiscoveredWellKnownSkill,
 } from '../../sources/wellknown.ts';
-import { addSkillToLock, getSkillLockPath, getGitHubToken } from '../../lock/global.ts';
+import { addSkillToLock, getSkillLockPath } from '../../lock/global.ts';
 import {
   addSkillToLocalLock,
   getLocalLockPath,
@@ -22,13 +22,14 @@ import {
   computeSkillFolderHash,
 } from '../../lock/local.ts';
 import type { Skill, AgentType, Spinner } from '../../types.ts';
-import { getSkillFolderHashFromTree, fetchRepoTree, type BlobSkill } from '../../sources/blob.ts';
+import { type BlobSkill } from '../../sources/blob.ts';
 import {
   collectSkillsShFiles,
   computeSkillsShTreeHash,
   getSkillsShPackPath,
 } from '../../sources/skills-sh.ts';
 import {
+  installedGitHubHash,
   fetchSources,
   getLockSource,
   getSkillRepoPaths,
@@ -215,9 +216,6 @@ async function installPackPointerSkills(
 
       try {
         if (options.global) {
-          const tree =
-            resolved.blobResult?.tree ??
-            (await fetchRepoTree(repo, source.parsed.ref, getGitHubToken));
           for (const skill of installedSkills) {
             const skillPath = skillFiles[skill.name];
             await addSkillToLock(skill.name, {
@@ -228,7 +226,7 @@ async function installPackPointerSkills(
               ...(resolved.commit && { commit: resolved.commit }),
               skillPath,
               skillFolderHash:
-                (tree && skillPath && getSkillFolderHashFromTree(tree, skillPath)) || '',
+                skillPath ? await installedGitHubHash(resolved, skillPath) : '',
               pluginName: skill.pluginName,
             });
           }

@@ -77,3 +77,17 @@ test("private repo: no token available yields null (no false success)", async ()
     },
   );
 });
+
+test("an enterprise rate limit does not force authenticated requests to github.com", async () => {
+  let tokenCalls = 0;
+  await withFetch(async url => url.startsWith("https://api.github.com/") ? okTree :
+    { ...notFound, status: 403, headers: { get: () => "0" } }, async () => {
+    await fetchRepoTree("owner/limited", "main", undefined, "enterprise.example.org");
+    const result = await fetchRepoTree("owner/public", "main", () => {
+      tokenCalls++;
+      return null;
+    }, "github.com");
+    assert.equal(result?.sha, "deadbeef");
+    assert.equal(tokenCalls, 0);
+  });
+});

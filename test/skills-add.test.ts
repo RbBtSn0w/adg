@@ -101,3 +101,17 @@ test("frozen restore replays the locked Git revision and keeps lock bytes unchan
     rmSync(repo, { recursive: true, force: true });
   }
 });
+
+test("use requires separate OpenClaw consent even with audit bypass", () => {
+  const project = tmp();
+  try {
+    const { result } = spawnAdg(["skills", "use", "OpenClaw/fixture", "--bypass-audit"], {
+      cwd: project, isolationRoot: join(project, "isolation"), timeout: 10000,
+      env: { PATH: project, DISABLE_TELEMETRY: "1" },
+    });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /--dangerously-accept-openclaw-risks/);
+  } finally {
+    rmSync(project, { recursive: true, force: true });
+  }
+});

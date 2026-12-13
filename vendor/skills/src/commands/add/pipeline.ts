@@ -54,7 +54,6 @@ import {
   type BlobFallback,
   BLOB_ALLOWED_REPOS,
   getSkillFolderHashFromTree,
-  fetchRepoTree,
   type BlobSkill,
   type BlobInstallResult,
 } from '../../sources/blob.ts';
@@ -1003,34 +1002,18 @@ export async function recordGlobalLock(
   // Only a remote source or a real local path can be re-fetched by `update`.
   if (!normalizedSource && parsed.type !== 'local') return;
   const lockSource = getLockSource(parsed.url, normalizedSource);
-  const { blobResult, tempDir } = resolved;
+  const { tempDir } = resolved;
   const skillFiles = getSkillRepoPaths(resolved, skills);
-
-  // For GitHub clone installs, fetch the repo tree once and reuse it
-  // for all skills — avoids N sequential API calls that take ~400ms each.
-  let cachedTree: Awaited<ReturnType<typeof fetchRepoTree>> | undefined;
-  if (parsed.type === 'github' && !blobResult && normalizedSource) {
-    cachedTree = await fetchRepoTree(normalizedSource, parsed.ref, getGitHubToken);
-  }
 
   for (const skill of skills) {
     try {
       let skillFolderHash = '';
       const skillPathValue = skillFiles[skill.name];
 
-      if (blobResult && skillPathValue) {
-        const hash = getSkillFolderHashFromTree(blobResult.tree, skillPathValue);
-        if (hash) skillFolderHash = hash;
-      } else if (parsed.type === 'github' && skillPathValue && cachedTree) {
-        const hash = getSkillFolderHashFromTree(cachedTree, skillPathValue);
-        if (hash) skillFolderHash = hash;
+      if (skillPathValue && parsed.type === 'github') {
+        skillFolderHash = await installedGitHubHash(resolved, skillPathValue);
       } else if (skillPathValue && tempDir) {
-        const skillDir = join(tempDir, dirname(skillPathValue));
-        const hash =
-          parsed.type === 'github'
-            ? await getGitTreeHash(tempDir, skillPathValue)
-            : await computeSkillFolderHash(skillDir);
-        if (hash) skillFolderHash = hash;
+        skillFolderHash = await sourceSkillHash(skill);
       } else if (parsed.type === 'local') {
         // Local sources aren't cloned into tempDir, so hash the skill's
         // own directory directly (same approach as the project-scope lock).
@@ -1172,4 +1155,12 @@ export function includesNamedInternalSkills(selectors: string[] | undefined): bo
 async function isCloneRootSkill(skill: Skill): Promise<boolean> {
   const root = await findCloneRoot(skill.path);
   return root !== null && root === (await realpath(skill.path));
+}
+
+// Hash the exact snapshot we installed. Re-reading a moving branch can
+// otherwise record tomorrow's tree against today's commit.
+export async function installedGitHubHash(resolved: ResolvedSkills, path: string): Promise<string> {
+  if (resolved.blobResult) return getSkillFolderHashFromTree(resolved.blobResult.tree, path) ?? '';
+  if (!resolved.tempDir) return '';
+  return (await getGitTreeHash(resolved.tempDir, path)) ?? '';
 }

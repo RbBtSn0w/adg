@@ -451,13 +451,8 @@ to narrow the scope, and opt into `--discover` or `--prune` explicitly.
 See [compatibility and architecture](docs/skills-evolution.md) and
 [vendoring history](vendor/skills/PROVENANCE.md).
 
-> **License.** Upstream `skills` is **MIT** (declared in its README and
-> `package.json`). The vendored copy retains a reconstructed
-> [LICENSE](vendor/skills/LICENSE) (MIT + attribution) and the upstream
-> third-party notices; see [vendor/skills/PROVENANCE.md](vendor/skills/PROVENANCE.md).
-> GitHub's API shows `license: null` only because upstream ships no standalone
-> LICENSE file. The 6 runtime dependencies in `package.json` exist solely for
-> this vendored CLI; ADG's own plugins code remains dependency-free.
+> **License.** This fork retains the upstream [MIT license](vendor/skills/LICENSE)
+> and [third-party notices](vendor/skills/ThirdPartyNoticeText.txt).
 
 ### Install scopes
 

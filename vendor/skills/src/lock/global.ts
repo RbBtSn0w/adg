@@ -169,7 +169,7 @@ export async function fetchSkillFolderHash(
   ref?: string
 ): Promise<string | null> {
   const { fetchRepoTree, getSkillFolderHashFromTree } = await import('../sources/blob.ts');
-  const tree = await fetchRepoTree(ownerRepo, ref, getToken ?? undefined);
+  const tree = await fetchRepoTree(ownerRepo, ref, getToken ?? undefined, 'github.com');
   if (!tree) return null;
   return getSkillFolderHashFromTree(tree, skillPath);
 }

@@ -386,6 +386,7 @@ async function tryGhClone(repo: GitHubRepoInfo, tempDir: string, ref?: string): 
     timeout: CLONE_TIMEOUT_MS,
     env: {
       ...createGitEnvironment(),
+      GH_HOST: host,
       GIT_TERMINAL_PROMPT: '0',
       GIT_ALLOW_PROTOCOL: NETWORK_GIT_PROTOCOLS,
     },

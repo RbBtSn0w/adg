@@ -104,11 +104,11 @@ export interface RepoTree {
  * rate-limited this IP, subsequent calls skip straight to the auth fallback
  * instead of burning round trips on requests guaranteed to 403.
  */
-let _rateLimitedThisSession = false;
+const rateLimitedHosts = new Set<string>();
 
 /** For tests only. */
 export function resetRepoTreeAuthState(): void {
-  _rateLimitedThisSession = false;
+  rateLimitedHosts.clear();
 }
 
 interface ApiFetchResult<T> {
@@ -247,7 +247,7 @@ async function fetchFirstGitHubApi<T>(
 ): Promise<T | null> {
   // Fast path: once we've seen a rate limit in this process, don't bother
   // retrying unauth on subsequent calls. Go straight to auth.
-  if (_rateLimitedThisSession) {
+  if (rateLimitedHosts.has(host)) {
     return fetchGitHubApiWithAvailableAuth(endpoints, parsers, host, getToken);
   }
 
@@ -273,7 +273,7 @@ async function fetchFirstGitHubApi<T>(
 
   // Remember an IP-level rate limit so later calls skip the unauth pass.
   // A private-repo 404 is per-repo, not per-IP, so it must not set this flag.
-  if (rateLimited) _rateLimitedThisSession = true;
+  if (rateLimited) rateLimitedHosts.add(host);
 
   return fetchGitHubApiWithAvailableAuth(endpoints, parsers, host, getToken);
 }
@@ -661,7 +661,7 @@ export async function tryBlobInstall(
   // so GH_HOST must not decide where the API request or its token goes.
   const tree = await fetchRepoTree(ownerRepo, options.ref, options.getToken, 'github.com');
   if (!tree) {
-    options.onFallback?.({ reason: _rateLimitedThisSession ? 'rate-limited' : 'tree-unavailable' });
+    options.onFallback?.({ reason: rateLimitedHosts.has('github.com') ? 'rate-limited' : 'tree-unavailable' });
     return null;
   }
 

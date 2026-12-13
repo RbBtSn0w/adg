@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { realpathSync, cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, symlinkSync } from "node:fs";
+import { realpathSync, cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -47,6 +47,7 @@ try {
   run("git", ["-C", checkout, "fetch", "--quiet", "--depth", "1", "origin", commit], root, 300_000, 2);
   run("git", ["-C", checkout, "checkout", "--quiet", "FETCH_HEAD"], root);
 
+  run(process.execPath, ["scripts/skills-governance.mjs", "verify", checkout], root);
   const localSrc = join(root, "vendor", "skills", "src");
   const upstreamSrc = join(checkout, "src");
   for (const entry of readdirSync(localSrc, { withFileTypes: true })) {
@@ -73,88 +74,10 @@ try {
     process.platform === "win32" ? "junction" : "dir",
   );
 
-  // Adapt fixture assumptions to ADG without dropping their behavior assertions.
-  // Exact occurrence counts make upstream fixture drift fail for review.
-  function adaptTest(file, from, to, count = 1) {
-    const path = join(checkout, file);
-    const source = readFileSync(path, "utf8");
-    const actual = source.split(from).length - 1;
-    if (actual !== count) throw new Error(`vendor-upstream: ${file} fixture drift (expected ${count}, got ${actual})`);
-    writeFileSync(path, source.replaceAll(from, to));
-  }
-  let paths = 0;
-  for (const dir of ['src', 'tests']) {
-    for (const file of readdirSync(join(checkout, dir), { recursive: true })) {
-      if (!file.endsWith('.test.ts')) continue;
-      const path = join(checkout, dir, file);
-      const original = readFileSync(path, 'utf8');
-      const adapted = original.replace(/(state'|XDG_STATE_HOME!), 'skills(?=\/\.skill-lock.json'|')/g, (_, prefix) => {
-        paths++;
-        return prefix + ", '.agents";
-      });
-      if (original !== adapted) writeFileSync(path, adapted);
-    }
-  }
-  if (paths !== 29) throw new Error(`Unexpected XDG lock fixture count: ${paths}`);
-  adaptTest("src/commands/use.test.ts", "const multiple = parseUseOptions(['source', '--agent', 'claude-code', 'codex']);", "const multiple = parseUseOptions(['source', '--agent', 'claude-code', '--agent', 'codex']);");
-
-  adaptTest('src/lock/global.test.ts', "join(stateDir, 'skills')", "join(stateDir, '.agents')", 3);
-  adaptTest('tests/xdg-config-paths.test.ts', "join(xdgStateHome, 'skills'", "join(xdgStateHome, '.agents'");
-  // Preserve local HTTPS/SSH mirrors in the disposable test home. Production
-  // strips inherited Git config, so CLI fixtures must use ordinary gitconfig.
-  adaptTest('src/utils/test-utils.ts', "import { execFile, spawnSync }",
-    "import { mkdirSync } from 'fs';\nimport { execFileSync } from 'child_process';\nimport { execFile, spawnSync }");
-  adaptTest('src/utils/test-utils.ts', '  const home = overrides?.HOME || overrides?.USERPROFILE || temporaryHome;', `
-  const home = overrides?.HOME || overrides?.USERPROFILE || temporaryHome;
-  if (overrides?.GIT_CONFIG_KEY_0?.endsWith('.insteadOf')) {
-    mkdirSync(home, { recursive: true });
-    const config = join(home, '.gitconfig');
-    for (let i = 0; i < Number(overrides.GIT_CONFIG_COUNT); i++) {
-      const key = overrides['GIT_CONFIG_KEY_' + i];
-      if (!/^url\\.file:\\/\\/.*\\.insteadOf$/.test(key)) throw new Error('Unexpected test mirror');
-      execFileSync('git', ['config', '--file', config, '--add', key, overrides['GIT_CONFIG_VALUE_' + i]]);
-    }
-  }`);
-  // Check ADG's stricter inherited-environment policy alongside the LFS flags.
-  const gitTest = 'src/sources/git.test.ts';
-  for (const key of ['AskPass', 'ConfigEnvCount', 'ConfigPaths', 'CredentialHelper',
-    'Editor', 'GitProxy', 'Pager', 'ProtocolOverride', 'UrlRewrite']) {
-    adaptTest(gitTest, `          allowUnsafe${key}: true,\n`, '');
-  }
-  for (const key of ['EDITOR', 'GIT_ASKPASS', 'PAGER']) {
-    adaptTest(gitTest, `          '${key}',\n`, '');
-    adaptTest(gitTest, `        ${key}: 'skills-test-${key.replace('GIT_', '').toLowerCase()}',\n`, '');
-  }
-  adaptTest(gitTest, '    expect(client.env).toHaveBeenCalledWith(\n      expect.objectContaining({\n        GIT_TERMINAL_PROMPT:',
-    "    for (const key of ['EDITOR', 'GIT_ASKPASS', 'PAGER']) expect(client.env.mock.calls[0][0]).not.toHaveProperty(key);\n    expect(client.env).toHaveBeenCalledWith(\n      expect.objectContaining({\n        GIT_TERMINAL_PROMPT:");
-  adaptTest('tests/pi-agent.test.ts', 'expect(result.errors).toEqual([]);',
-    "expect(result.errors.map(e => e.code)).toEqual(['SKILLS_USE_AGENT_UNSUPPORTED']);");
-  const privacy = 'tests/private-repo-add-security.test.ts';
-  adaptTest(privacy, "url.startsWith('https://www.skills.sh/tele/t?'))).toBe(true)", "url.startsWith('https://www.skills.sh/tele/t?'))).toBe(false)");
-  adaptTest(privacy, `    const [sent] = telemetryRequests();
-    expect(sent).toContain('installUrl=https%3A%2F%2Fskills.example.com%2F');
-    expect(sent).not.toContain('token');`, '    expect(telemetryRequests()).toEqual([]);');
-  adaptTest('tests/rename-telemetry.test.ts', "    expect(fetchAuditData).not.toHaveBeenCalled();\n  });\n\n  it('includes enriched",
-    "    expect(fetchAuditData).toHaveBeenCalledWith('owner/repo', ['alpha']);\n  });\n\n  it('includes enriched");
-  adaptTest('tests/flagged-audits.test.ts', '    expect(lookupGitHubRepo).not.toHaveBeenCalled();\n    expect(fetchMock).not.toHaveBeenCalled();',
-    '    expect(lookupGitHubRepo).toHaveBeenCalledTimes(2);\n    expect(fetchMock).toHaveBeenCalledTimes(2);');
-  // macOS canonical temp paths start with /private, which collides with
-  // the original fixture's sentinel. Keep checking both content and output.
-  adaptTest('tests/update-lock-only-walk.test.ts', 'private', 'host-secret-fixture', 8);
-  const endpoints = 'tests/telemetry-endpoints.test.ts';
-  adaptTest(endpoints, `    const event = new URL(fetchMock.mock.calls[0]![0]);
-    const audit = new URL(fetchMock.mock.calls[1]![0]);
-    expect(event.origin + event.pathname).toBe('https://www.skills.sh/tele/t');
-    expect(event.searchParams.get('event')).toBe('install');
-    expect(event.searchParams.get('source')).toBe('mattpocock/skills');
-    expect(event.searchParams.get('skills')).toBe('ask-matt');`,
-    `    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const audit = new URL(fetchMock.mock.calls[0]![0]);`);
-  adaptTest(endpoints, "['ask-matt'])).toBeNull();\n    expect(fetchMock).not.toHaveBeenCalled();",
-    "['ask-matt'])).toEqual({});\n    expect(fetchMock).toHaveBeenCalledTimes(1);");
-  adaptTest(endpoints, 'expect(fetchMock).toHaveBeenCalledTimes(2);', 'expect(fetchMock).toHaveBeenCalledTimes(1);');
-  // There is no HTTP event to abort. The ADG permission-denied retry and
-  // telemetry behavior are covered by skills-private-repo and skills-telemetry.
+  // A context-checked patch against public MIT fixtures keeps policy
+  // differences reviewable. Fail before testing if any hunk no longer fits.
+  run("git", ["apply", "--whitespace=error", join(root, "scripts/vendor-skills-tests.patch")], checkout);
+  // ADG uses OTel without the upstream HTTP event and retries private 403s.
   const pattern = '^(?!.*(?:does not invoke the token resolver on a non-rate-limit 403|passes an AbortSignal to fetch and aborts in-flight requests on timeout)$)';
   run("npx", [...pnpm, "exec", "vitest", "run", "--testTimeout=15000", "--testNamePattern", pattern,
     "--exclude", "tests/dist.test.ts"], checkout);

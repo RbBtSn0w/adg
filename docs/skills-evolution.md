@@ -176,3 +176,41 @@ by domain, operation, phase, outcome and error category. Never export source
 names, URLs, prompts, paths, command text, digests or user-provided metadata.
 Advance each stage only after behavior parity, zero unexpected writes, and
 repeatable rollback. Release and publication remain separate decisions.
+
+## Maintainer procedure for the next release
+
+Use clean HTTPS clones of the public repository. Fetch tags and origin/main
+before comparing. Check the release and its resolved SHA independently.
+BASE must be detached at the inventory commit. NEXT is a separate checkout
+at the selected stable tag. MAIN is at origin/main.
+
+```sh
+npm run skills:vendor -- verify "$BASE"
+npm run skills:vendor -- compare "$BASE" main "$MAIN"
+npm run skills:vendor -- compare "$BASE" "$TAG" "$NEXT"
+npm run skills:vendor -- prepare "$BASE" "$TAG" "$NEXT" "$NEW_DIRECTORY"
+```
+
+Review the dependency ranges, MIT grant and notice changes before importing.
+Prepare only accepts release tags. It never changes the fork. Review overlaps
+even on a clean merge. Resolve delete/modify conflicts explicitly in the
+fresh directory. For an absorbed patch, run its regression tests before
+removing the rationale. A matching file digest proves byte equivalence only.
+For a main-only fix record a separate backport and a retirement test.
+
+After review, replace the runtime tree, adjust provenance, keep the root
+dependency floors in sync and refresh inventory.json. Use the exported
+`tree(dir, true)` for upstream and `tree(dir)` for local LF-normalized SHA-256
+digests. Record null for local additions on the upstream side. Each difference
+needs a patch group with a reason, reference, tests and removal condition.
+Review the harness digests separately. Keep upstream assertions intact when
+adapting fixtures. The update mocks supply the checkout used during install,
+and the snapshot test uses a stub tracer so Git can execute. The two policy
+exclusions cover unauthenticated 403 handling and the disabled HTTP event
+transport. See skills-private-repo and skills-telemetry tests. The npm package
+smoke replaces upstream dist tests. Platform-only cases run on their target OS.
+
+Run verify against NEXT, check:vendor-deps, check:vendor-upstream, typecheck,
+build and test. Install the packed artifact through check:package-smoke.
+Keep the sync and policy changes separately reviewable. Never reuse the
+preview as an installed tree.

@@ -11,7 +11,6 @@ import {
   type SkillLockEntry,
 } from '../../lock/global.ts';
 import {
-  computeSkillFolderHash,
   getLocalLockPath,
   readLocalLock,
   getLockedSkillState,
@@ -58,6 +57,7 @@ import {
   sourceSkillHash,
   fetchSource,
   fetchSources,
+  installedGitHubHash,
   installFetched,
   installToTargets,
   recordGlobalWellKnownLock,
@@ -1297,7 +1297,7 @@ async function fetchGlobalSource(
   let note: string | undefined;
   try {
     if (entry.sourceType === 'github' && !discover) {
-      const tree = await fetchRepoTree(entry.source, entry.ref, getGitHubToken);
+      const tree = await fetchRepoTree(entry.source, entry.ref, getGitHubToken, 'github.com');
       if (tree) {
         const treePaths = new Set(tree.tree.filter((e) => e.type === 'blob').map((e) => e.path));
         if (lockedSkillPaths.every((path) => !path || treePaths.has(path))) return { tree };
@@ -1521,7 +1521,10 @@ export async function updateGlobalSkills(
           (!entry.skillFolderHash || /^[0-9a-f]{40}$/i.test(entry.skillFolderHash));
         const latestHash = usesGitTreeHash
           ? await getGitTreeHash(tempDir, skillPath)
-          : await computeSkillFolderHash(join(tempDir, dirname(skillPath)));
+          : await sourceSkillHash({
+              name: skillName, description: '', path: join(tempDir, dirname(skillPath)),
+              ...(entry.skillName && { renamedFrom: entry.skillName }),
+            });
         const relocated = skillPath !== entry.skillPath;
         if (
           relocated ||
@@ -1603,7 +1606,7 @@ export async function updateGlobalSkills(
         toInstall.map((skills, index) => ({ parsed: fetched[index]!.parsed, skills }))
       );
 
-  for (const [index, { name, entry, skillFolderHash }] of installable.entries()) {
+  for (const [index, { name, entry }] of installable.entries()) {
     const source = fetched[index]!;
     if (!(await approveFlagged(toInstall[index]!, flagged, options))) {
       await releaseSource(source);
@@ -1616,10 +1619,16 @@ export async function updateGlobalSkills(
       select: async (skills) =>
         skills.map((skill) => asLocked(skill, { name, skillName: entry.skillName })),
     });
-    await releaseSource(source);
-    if (outcome.installed.length > 0) {
-      // Drop a stale commit when the new one is unknown
-      await addSkillToLock(name, { ...entry, skillFolderHash, commit: source.resolved?.commit });
+    try {
+      const installed = outcome.installed[0];
+      if (installed && source.resolved) {
+        const skillFolderHash = entry.sourceType === 'github' && entry.skillPath
+          ? await installedGitHubHash(source.resolved, entry.skillPath)
+          : installed.hash;
+        await addSkillToLock(name, { ...entry, skillFolderHash, commit: source.resolved.commit });
+      }
+    } finally {
+      await releaseSource(source);
     }
     if (reportInstall(name, { ok: outcome.installed.length > 0, ...outcome })) successCount++;
     else failCount++;

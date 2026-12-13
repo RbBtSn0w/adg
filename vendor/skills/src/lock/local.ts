@@ -143,6 +143,13 @@ export async function readLocalLock(
   const lockDir = cwd || process.cwd();
   const lockPath = getLocalLockPath(lockDir);
 
+  if (persistMigration) {
+    return withLocalLock(lockPath, () => readAndMigrate(lockDir, lockPath, true));
+  }
+  return readAndMigrate(lockDir, lockPath, false);
+}
+
+async function readAndMigrate(lockDir: string, lockPath: string, persistMigration: boolean) {
   const parsed = await readRawLocalLock(lockPath);
 
   if (parsed.version !== CURRENT_VERSION && parsed.version !== 1) {
@@ -168,7 +175,7 @@ export async function readLocalLock(
       })
     );
     parsed.version = CURRENT_VERSION;
-    if (persistMigration) await writeLocalLock(parsed, lockDir);
+    if (persistMigration) await writeLocalLockUnlocked(parsed, lockDir, lockPath);
   }
 
   return parsed;

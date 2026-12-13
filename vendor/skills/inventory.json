@@ -1,0 +1,415 @@
+{
+  "repository": "https://github.com/vercel-labs/skills",
+  "version": "1.10.1",
+  "commit": "71e158fd4abf3aa2f1c9d51d06e83d74a1cfa862",
+  "patches": {
+    "home": {
+      "kind": "storage",
+      "reason": "Keep universal roots and global lock under XDG .agents and reject unknown schemas.",
+      "removeWhen": "The upstream path and validation contracts match ADG.",
+      "tests": [
+        "test/agents-home.test.ts",
+        "test/skills-update.test.ts"
+      ],
+      "reference": "https://github.com/vercel-labs/skills/blob/v1.10.1/src/agents/definitions.ts"
+    },
+    "use": {
+      "kind": "security",
+      "reason": "Require OpenClaw consent independently of audit bypass, parse one agent and trace agent execution.",
+      "removeWhen": "Upstream provides equivalent consent, parser and launch hooks.",
+      "tests": [
+        "test/use.test.ts",
+        "test/skills-add.test.ts"
+      ],
+      "reference": "https://github.com/vercel-labs/skills/blob/v1.10.1/src/commands/use.ts"
+    },
+    "picker": {
+      "kind": "product",
+      "reason": "Include installed hints in grouped and searchable choices.",
+      "removeWhen": "The picker provides installed-state hints in both scopes.",
+      "tests": [
+        "test/skills-add.test.ts"
+      ],
+      "reference": "https://github.com/vercel-labs/skills/blob/v1.10.1/src/commands/add/add.ts"
+    },
+    "snapshots": {
+      "kind": "fix",
+      "reason": "Use installed checkout evidence, isolate remote root files, preserve transient progress and count failed sources.",
+      "removeWhen": "Receipts, root file boundaries and progress match in add and update.",
+      "tests": [
+        "test/skills-folder-hash.test.ts",
+        "test/skills-update.test.ts",
+        "test/skills-add.test.ts"
+      ],
+      "reference": "https://github.com/vercel-labs/skills/blob/v1.10.1/src/commands/add/pipeline.ts"
+    },
+    "restore": {
+      "kind": "compatibility",
+      "reason": "Restore file URL commits and locked subpaths, pin public hosts and require explicit public visibility.",
+      "removeWhen": "Upstream restores local mirrors and rejects unknown visibility.",
+      "tests": [
+        "test/skills-add.test.ts",
+        "test/skills-private-repo.test.ts"
+      ],
+      "reference": "https://github.com/vercel-labs/skills/blob/v1.10.1/src/commands/install.ts"
+    },
+    "migration": {
+      "kind": "storage",
+      "reason": "Serialize writable migration with additions and reject array maps.",
+      "removeWhen": "Concurrent migration preserves new entries and invalid shapes fail.",
+      "tests": [
+        "test/skills-lock-migration.test.ts"
+      ],
+      "reference": "https://github.com/vercel-labs/skills/blob/v1.10.1/src/lock/local.ts"
+    },
+    "manifest": {
+      "kind": "backport",
+      "reason": "Stop cleanup on malformed or escaping project manifests.",
+      "removeWhen": "Release contains upstream PR 3041.",
+      "tests": [
+        "test/skills-lock-migration.test.ts"
+      ],
+      "reference": "https://github.com/vercel-labs/skills/pull/3041"
+    },
+    "audit": {
+      "kind": "security",
+      "reason": "Keep audit independent of HTTP event preferences.",
+      "removeWhen": "Upstream exposes independent audit controls.",
+      "tests": [
+        "test/skills-telemetry.test.ts"
+      ],
+      "reference": "https://github.com/vercel-labs/skills/blob/v1.10.1/src/security/audit.ts"
+    },
+    "transport": {
+      "kind": "security",
+      "reason": "Filter Git environment, scope auth and limits per host, trace commands without arguments.",
+      "removeWhen": "Host isolation, hook filtering and privacy tests pass without overrides.",
+      "tests": [
+        "test/vendor-skills-git.test.ts",
+        "test/skills-private-repo.test.ts",
+        "test/skills-auth.test.ts"
+      ],
+      "reference": "https://github.com/vercel-labs/skills/blob/v1.10.1/src/sources/git.ts"
+    },
+    "tracing": {
+      "kind": "telemetry",
+      "reason": "Share ADG OTel provider, suppress HTTP events and raw fields, trace child outcomes.",
+      "removeWhen": "Upstream offers equivalent injectable telemetry.",
+      "tests": [
+        "test/skills-telemetry.test.ts",
+        "test/skills-notion.test.ts"
+      ],
+      "reference": "https://github.com/vercel-labs/skills/blob/v1.10.1/src/utils/process.ts"
+    },
+    "fixtures": {
+      "kind": "test",
+      "reason": "Adapt path, mirror, agent and privacy expectations to ADG. Test upstream dependencies and installed ADG artifact separately.",
+      "removeWhen": "Upstream supports these policies as explicit options.",
+      "tests": [
+        "test/skills-private-repo.test.ts",
+        "test/skills-telemetry.test.ts"
+      ],
+      "reference": "https://github.com/vercel-labs/skills/tree/v1.10.1/tests"
+    }
+  },
+  "harness": {
+    "scripts/check-vendor-upstream.mjs": "a6eabf81854433bab496810d81f7f41b56709662ef2430168806a3303de564db",
+    "scripts/vendor-skills-tests.patch": "bdbefe9d570b6bff04c9d45c78658cfe3d97c38de21553d9e6c3cba9a6983c72"
+  },
+  "files": {
+    "LICENSE": {
+      "upstream": "661142e53c313d2bb5e1b055f5c0a39001450ff1b5e27b89dc4bc7de9a6352ca",
+      "local": "661142e53c313d2bb5e1b055f5c0a39001450ff1b5e27b89dc4bc7de9a6352ca"
+    },
+    "ThirdPartyNoticeText.txt": {
+      "upstream": "c0aabe616e93810daef03428c70d9e2f454498cc733edfe23a7791cea0941163",
+      "local": "c0aabe616e93810daef03428c70d9e2f454498cc733edfe23a7791cea0941163"
+    },
+    "package.json": {
+      "upstream": "3eb76d28ee9a998df2f2fbd45b85b2883b59bff9110cf82fbd55fc3fe5422efe",
+      "local": "3eb76d28ee9a998df2f2fbd45b85b2883b59bff9110cf82fbd55fc3fe5422efe"
+    },
+    "src/agents/definitions.ts": {
+      "upstream": "6d5c70f66664fce9942821f346761894965bc9ae9dcf166952ba4cff496479ff",
+      "local": "7ec9aeb936265457202b92826bf052b33613e84bdd064f32b222c97f430315d2",
+      "patch": "home"
+    },
+    "src/agents/detect.ts": {
+      "upstream": "7ab7113a677df17887a5b2367921e9e755a21a2cf32dc30680d6009583ca0f47",
+      "local": "7ab7113a677df17887a5b2367921e9e755a21a2cf32dc30680d6009583ca0f47"
+    },
+    "src/agents/installer.ts": {
+      "upstream": "985f526c9f26388b3ed8ef06448959501755b188cbebce899d5e59e70547917f",
+      "local": "985f526c9f26388b3ed8ef06448959501755b188cbebce899d5e59e70547917f"
+    },
+    "src/api/agents.ts": {
+      "upstream": "d09e0db71b0e3af26346b2be065bc9a792a2d26eade3aac1c431f1b4b424a57a",
+      "local": "d09e0db71b0e3af26346b2be065bc9a792a2d26eade3aac1c431f1b4b424a57a"
+    },
+    "src/api/config.ts": {
+      "upstream": "8c31c919f09223a3ae334728028fa35c4ac3785dc3b5e268a8c615851dfdb8c3",
+      "local": "8c31c919f09223a3ae334728028fa35c4ac3785dc3b5e268a8c615851dfdb8c3"
+    },
+    "src/api/install.ts": {
+      "upstream": "a4141195b18b88f3247df57cc72ff56e4ccfc3132ca74213b7735f5842e0e218",
+      "local": "a4141195b18b88f3247df57cc72ff56e4ccfc3132ca74213b7735f5842e0e218"
+    },
+    "src/api/list.ts": {
+      "upstream": "a229cedaee77d1f41584e8774d6a7046e5d6bffc0e3154a4f590d1fd918d6bfa",
+      "local": "a229cedaee77d1f41584e8774d6a7046e5d6bffc0e3154a4f590d1fd918d6bfa"
+    },
+    "src/api/remove.ts": {
+      "upstream": "05dba98d40a24e25fc8d0353c4da9b3042bdc96a0705f7b22b995fa7944a9e50",
+      "local": "05dba98d40a24e25fc8d0353c4da9b3042bdc96a0705f7b22b995fa7944a9e50"
+    },
+    "src/api/resolve.ts": {
+      "upstream": "ed4208d373ad2403449245a1d6a690cc690910d4de4d8aab7803aa818683d85b",
+      "local": "ed4208d373ad2403449245a1d6a690cc690910d4de4d8aab7803aa818683d85b"
+    },
+    "src/api/search.ts": {
+      "upstream": "be4334ef03a1188c1c88b15ebea9428cb6b4d06ed62c156b050e6af926078d48",
+      "local": "be4334ef03a1188c1c88b15ebea9428cb6b4d06ed62c156b050e6af926078d48"
+    },
+    "src/api/types.ts": {
+      "upstream": "645cbe5f5fa94029deb5bb8590f4589b40204dd6614d94761adb307db792ac94",
+      "local": "645cbe5f5fa94029deb5bb8590f4589b40204dd6614d94761adb307db792ac94"
+    },
+    "src/api/version.ts": {
+      "upstream": "991d35d3d299cd9c54be071ba1702937367de823f7144a7709413ce72eeebc89",
+      "local": "991d35d3d299cd9c54be071ba1702937367de823f7144a7709413ce72eeebc89"
+    },
+    "src/cli.ts": {
+      "upstream": "b3b8ca9a1e35d9d8c37f753863184f90a43d4259f4ec843f5ef24b8035acf198",
+      "local": "1a70c8bcb9f5e2515368803e46484f494a06c2f935ac4f5ce01545b2c66b7128",
+      "patch": "use"
+    },
+    "src/commands/add/add.ts": {
+      "upstream": "51493c08518e727a133254e24919088c5ebf055dc87eb42e00347a8182f3a386",
+      "local": "85d62058956d0994d1e778dadd1af281c8be64b728ab69554db15f7780f6a235",
+      "patch": "picker"
+    },
+    "src/commands/add/output.ts": {
+      "upstream": "edd4d804aa2766748e86667a7110a614686ee68c63466d17a39a0302dbac59b0",
+      "local": "edd4d804aa2766748e86667a7110a614686ee68c63466d17a39a0302dbac59b0"
+    },
+    "src/commands/add/pipeline.ts": {
+      "upstream": "b37990f4b60f0d17527500b16a7ac88933478b7149726ee217d2f1dfd5d0f16e",
+      "local": "05cfc0b566328fca891717535fde3ee68e1825278d1753546b99cff159d046ff",
+      "patch": "snapshots"
+    },
+    "src/commands/add/targets.ts": {
+      "upstream": "60862101fad27f7b55672a1db4727fbcf418a2d5b6f0e6dea55b55c77ef92490",
+      "local": "60862101fad27f7b55672a1db4727fbcf418a2d5b6f0e6dea55b55c77ef92490"
+    },
+    "src/commands/add/well-known.ts": {
+      "upstream": "a6a247b4bc21732706f2ca7ecfd4e929c3719776b5ae715b85dc03e9db01a022",
+      "local": "c712edfc401bac9ad9e7ccf111acf89fba7a1d8eca6c1a4aba0576043b452db1",
+      "patch": "snapshots"
+    },
+    "src/commands/args.ts": {
+      "upstream": "c391fa379979d518134fc084c0386fa4694129d91e238e210b4172f00fbcea22",
+      "local": "c391fa379979d518134fc084c0386fa4694129d91e238e210b4172f00fbcea22"
+    },
+    "src/commands/find.ts": {
+      "upstream": "d338623b9393fdb8e1ae550db5943ab02a26133a03351ba3d555c6112108dee0",
+      "local": "d338623b9393fdb8e1ae550db5943ab02a26133a03351ba3d555c6112108dee0"
+    },
+    "src/commands/init.ts": {
+      "upstream": "5a6ec713cc09307ffc9f15ef4d63a7bc98e4a15353af6a6891e6ee120ad4f6f1",
+      "local": "5a6ec713cc09307ffc9f15ef4d63a7bc98e4a15353af6a6891e6ee120ad4f6f1"
+    },
+    "src/commands/install.ts": {
+      "upstream": "64e12c4fb82b1e5fca4b15915064a26ddd520af0009ae3630fe9e3c9bea2fcbc",
+      "local": "725bc55682a0063082aaea7aa031e3dfd9aa4772ddcb630fe3fe7d3bdb3ba6d9",
+      "patch": "restore"
+    },
+    "src/commands/list.ts": {
+      "upstream": "9640d05ae3fc361552fe4b1ee0562d92b5f0c4c50a7d7fe15ec501ec84739e0d",
+      "local": "9640d05ae3fc361552fe4b1ee0562d92b5f0c4c50a7d7fe15ec501ec84739e0d"
+    },
+    "src/commands/notion-test.ts": {
+      "upstream": "916438bc407a81cb2e05e84fea957340f1dc21b821dd1ff6387b9e39ed5d2989",
+      "local": "6208c8285c1ede30f4505dcf7b3806f098bdc96c833526e7b318d8075da354e1",
+      "patch": "tracing"
+    },
+    "src/commands/remove.ts": {
+      "upstream": "3d7c0dbf916cad74e12cf15a9ac362102fdc3099a01f6a3c1c951e61939fae1d",
+      "local": "3d7c0dbf916cad74e12cf15a9ac362102fdc3099a01f6a3c1c951e61939fae1d"
+    },
+    "src/commands/sync.ts": {
+      "upstream": "9e18466254451e5bdbecc86f4f058c699dcde7ad9dcda2901143b089a98510e2",
+      "local": "37841c82ee92f65e91512a1bab364a2749029c41371aab8fa2e8816c5e3ba8c6",
+      "patch": "manifest"
+    },
+    "src/commands/update/notice.ts": {
+      "upstream": "3902e572e24bb71a52b638adfac9ad42aab68fba4d0aa076b308993a3bac16d7",
+      "local": "3902e572e24bb71a52b638adfac9ad42aab68fba4d0aa076b308993a3bac16d7"
+    },
+    "src/commands/update/prune.ts": {
+      "upstream": "b769764bb3bf7b86df4c9a27fd8a610672679546ce383858f77f12d69e0b77b0",
+      "local": "b769764bb3bf7b86df4c9a27fd8a610672679546ce383858f77f12d69e0b77b0"
+    },
+    "src/commands/update/relocation.ts": {
+      "upstream": "7a22458a8040f0b2ef1cf4ec954be66e28c27fb0bdf3868d765d86465febc1b7",
+      "local": "7a22458a8040f0b2ef1cf4ec954be66e28c27fb0bdf3868d765d86465febc1b7"
+    },
+    "src/commands/update/source.ts": {
+      "upstream": "0f1fcff4704ddb185dff46c46adf09f3aa0833bb255344219ce06bacb0d8abe2",
+      "local": "e42354c440aafd6d262a61bd8d043349f1b74bc9539c0b0aeea6f4af30ff2bc3",
+      "patch": "restore"
+    },
+    "src/commands/update/update.ts": {
+      "upstream": "436368dfdbe950e85b00e47db616f92572db89d830bb460d87f6395e70b5b8f5",
+      "local": "011cddb17bbf1207a80ef18c2935915845fdbbf6a6c6b01c00dbe97f4759f730",
+      "patch": "snapshots"
+    },
+    "src/commands/use.ts": {
+      "upstream": "caff004de8ae86c2ba284b079adc3f6466c07ff1da07fedf0a9187492cc26a92",
+      "local": "a551ef1791afeaad853a3bd435c7698bed5f140969081854d3c5fe5b55841646",
+      "patch": "use"
+    },
+    "src/diagnostics.ts": {
+      "upstream": "e9dce9cb81133c39194144eadbc2064a8426def092b5e62bdf9d90c92b350679",
+      "local": "a12a233a5fc4552040b233ea56ad49902aa337b680b0f391a7565ab55436d934",
+      "patch": "manifest"
+    },
+    "src/index.ts": {
+      "upstream": "ca3c18de40772a9d6f17cc4f175f2820bf83e3000f9fd238344d4e00eb4bea25",
+      "local": "ca3c18de40772a9d6f17cc4f175f2820bf83e3000f9fd238344d4e00eb4bea25"
+    },
+    "src/lock/file.ts": {
+      "upstream": "227cffa20ff78423f168402f667c591415e320c6dd9d4e46d95ad37c652cf4ec",
+      "local": "ebfcc94639a3b94c4959b83ed7e626175f4d60ec41f62b941d86eb7ff261b938",
+      "patch": "migration"
+    },
+    "src/lock/global.ts": {
+      "upstream": "8d9f15f5e37b8e5b05a491599e52399e891d4d1de645054c46ff6ce7aa6fc0a9",
+      "local": "daf3c6db3047efd96d6a6a5d78f650e59a73e8a11176871a006fa6579b19df24",
+      "patch": "home"
+    },
+    "src/lock/local.ts": {
+      "upstream": "5336be4495bce24d748be2afc65fa2b151eeea874696933cb835a389dd7ffb8d",
+      "local": "06fbcc6f4cd3f22685768c3731028d08db102bb43fed0258070d347f62626029",
+      "patch": "migration"
+    },
+    "src/security/audit.ts": {
+      "upstream": "665ea800bca16e66264394978d80fdda46860a5b127384a116124d2c1c15c890",
+      "local": "cbb955af866b77a955440fc1b01a966b181e3b2b33847cc0a3e0a19660844c2b",
+      "patch": "audit"
+    },
+    "src/skills/discovery.ts": {
+      "upstream": "20ba8fb266126c6a4c4e55ec8c676414fe990817fed2980bc047eabbb51f4d4e",
+      "local": "20ba8fb266126c6a4c4e55ec8c676414fe990817fed2980bc047eabbb51f4d4e"
+    },
+    "src/skills/frontmatter.ts": {
+      "upstream": "e2e5f20403c3147d86d8cffd0967985960b70c843a15a606a8346b3aa902d052",
+      "local": "e2e5f20403c3147d86d8cffd0967985960b70c843a15a606a8346b3aa902d052"
+    },
+    "src/skills/hash.ts": {
+      "upstream": "abe8303d9f0db35317868c846816c56c1be566d96efb7a45702b6e6fa2d8f4a8",
+      "local": "abe8303d9f0db35317868c846816c56c1be566d96efb7a45702b6e6fa2d8f4a8"
+    },
+    "src/skills/list-state.ts": {
+      "upstream": "148f9d93ad4bae72b33ea8a04fafd28846d2dfe2d49f1cd4cf9228df716c1b0e",
+      "local": "148f9d93ad4bae72b33ea8a04fafd28846d2dfe2d49f1cd4cf9228df716c1b0e"
+    },
+    "src/skills/package-field.ts": {
+      "upstream": "bce7f1b9cc5049fa491d2042eb3c9f6ce2ab4d97e0db9de7210f0c2b78aa4943",
+      "local": "bce7f1b9cc5049fa491d2042eb3c9f6ce2ab4d97e0db9de7210f0c2b78aa4943"
+    },
+    "src/skills/plugin-manifest.ts": {
+      "upstream": "96394d7440cc50df3983548b59e9baf752c5dda4240730de83c5e9efe66f3a34",
+      "local": "96394d7440cc50df3983548b59e9baf752c5dda4240730de83c5e9efe66f3a34"
+    },
+    "src/skills/sanitize.ts": {
+      "upstream": "d2dcfbf58d42281c39b5ae869dbfd23a3afe4a326b9c5b210270bef7643d8a21",
+      "local": "d2dcfbf58d42281c39b5ae869dbfd23a3afe4a326b9c5b210270bef7643d8a21"
+    },
+    "src/sources/archive.ts": {
+      "upstream": "da7bb69e37567803437c1abb7db7ceb4cb3ab11694bca693d8bae61ed9b5623d",
+      "local": "da7bb69e37567803437c1abb7db7ceb4cb3ab11694bca693d8bae61ed9b5623d"
+    },
+    "src/sources/blob.ts": {
+      "upstream": "1703318abb467f34e14747b639434f6ce4d5dce758c9cda06800e802871448e4",
+      "local": "651d44484ea768f1640767b149083d04a63d24f7e7264339c251746ca9aefa4c",
+      "patch": "transport"
+    },
+    "src/sources/clone-marker.ts": {
+      "upstream": "872df404f95da95ec75f4901c73953c8184842ca8bf2310029fc8a91c0247582",
+      "local": "872df404f95da95ec75f4901c73953c8184842ca8bf2310029fc8a91c0247582"
+    },
+    "src/sources/download.ts": {
+      "upstream": "15b260774640f51e8ea12cfd3a3414174715bcf619a1251cbbc0f3d063fd3906",
+      "local": "15b260774640f51e8ea12cfd3a3414174715bcf619a1251cbbc0f3d063fd3906"
+    },
+    "src/sources/git.ts": {
+      "upstream": "3e62a78c3da0a0788dbd7eb0a24b1e70272ed86010853c0ae2bf2e953c7767fb",
+      "local": "ab794d02f889730d80f9aafdd42fc3776157e0720b3fcc421222f889c739febc",
+      "patch": "transport"
+    },
+    "src/sources/github-host.ts": {
+      "upstream": "7f3b9e3895825d6f03d908d5c3880bb71e89a1e68963b1edde1fcea55575b9df",
+      "local": "7f3b9e3895825d6f03d908d5c3880bb71e89a1e68963b1edde1fcea55575b9df"
+    },
+    "src/sources/parser.ts": {
+      "upstream": "7f096233b828d64de97bf261d2069100b419ce5d0df23418e8ab5f182e2fdab4",
+      "local": "1dc897fe3067945de7efd0e53ddc700a98e341ecb3d22e8398666d837a11fbdc",
+      "patch": "restore"
+    },
+    "src/sources/search.ts": {
+      "upstream": "c1b99c99373c44cda73d580cb58245e84e8d40e78a4b1161ce801007c2811bc0",
+      "local": "c1b99c99373c44cda73d580cb58245e84e8d40e78a4b1161ce801007c2811bc0"
+    },
+    "src/sources/skills-sh.ts": {
+      "upstream": "7c310b1c8026f90fdb3bb4731ac9cffebdb2983f717bbfa639af21edfa3a421b",
+      "local": "7c310b1c8026f90fdb3bb4731ac9cffebdb2983f717bbfa639af21edfa3a421b"
+    },
+    "src/sources/wellknown.ts": {
+      "upstream": "dabf460a5ba402ba486290c807a7b25d369173eae5174d33feac92856bebbc03",
+      "local": "dabf460a5ba402ba486290c807a7b25d369173eae5174d33feac92856bebbc03"
+    },
+    "src/types.ts": {
+      "upstream": "65fd654f4e64697b12d87272024206e2eb1cfcee13e32a096b81fc9454505a38",
+      "local": "65fd654f4e64697b12d87272024206e2eb1cfcee13e32a096b81fc9454505a38"
+    },
+    "src/ui/color.ts": {
+      "upstream": "edef3aa6422c63b40fa5cc12970e9d83ba6b0c997ce96bad7b78d8e5a69d46bd",
+      "local": "ad391bc8c69f422f200e333b10ea8d59cedba2a115cf4f8383e9ce9edfb011a4",
+      "patch": "snapshots"
+    },
+    "src/ui/format.ts": {
+      "upstream": "93ff56817884f1799c8c09c824b544058a3df1672c392083cd304b0f00707552",
+      "local": "93ff56817884f1799c8c09c824b544058a3df1672c392083cd304b0f00707552"
+    },
+    "src/ui/prompts.ts": {
+      "upstream": "aedef5b43e4cce6b66fb93310055212a645027845621be01ae306f743eafbc6a",
+      "local": "aedef5b43e4cce6b66fb93310055212a645027845621be01ae306f743eafbc6a"
+    },
+    "src/ui/search-multiselect.ts": {
+      "upstream": "dadf9ae36a349f6b4d4502f36d91b2d06d6024536fe61a96d7e508f8cb97042a",
+      "local": "dadf9ae36a349f6b4d4502f36d91b2d06d6024536fe61a96d7e508f8cb97042a"
+    },
+    "src/utils/ci.ts": {
+      "upstream": "eb74c00e846d455e8c067edd31363bca7b9771628c696b606e6c74885d02e029",
+      "local": "eb74c00e846d455e8c067edd31363bca7b9771628c696b606e6c74885d02e029"
+    },
+    "src/utils/concurrency.ts": {
+      "upstream": "aaa8cbbd6be487411c878a82262cd91a12e79d4237d856964c786c92deca390c",
+      "local": "aaa8cbbd6be487411c878a82262cd91a12e79d4237d856964c786c92deca390c"
+    },
+    "src/utils/constants.ts": {
+      "upstream": "c9c8c5bca0b4f8e49180438d489f926af8778881f10471e0f718f2343212d3d4",
+      "local": "c9c8c5bca0b4f8e49180438d489f926af8778881f10471e0f718f2343212d3d4"
+    },
+    "src/utils/process.ts": {
+      "upstream": null,
+      "local": "12b8ac1ec55a308844fb271d965b1f96d64737cd7420edec148a4b983f3e3852",
+      "patch": "tracing"
+    },
+    "src/utils/telemetry.ts": {
+      "upstream": "fca7651ed1cd7f11f24f2b17c4b5a2827c3ea1bb324a39bf73dfd53657b66e83",
+      "local": "b61ca8f81c9da7dcf7af7cddb227cd0e289d9753b7f62b85185cc245b7ee2e0a",
+      "patch": "tracing"
+    }
+  }
+}

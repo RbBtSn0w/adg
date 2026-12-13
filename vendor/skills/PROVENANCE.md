@@ -14,6 +14,13 @@ wrapped by `adg skills`.
 
 ## Current integration
 
+[inventory.json](inventory.json) is the current patch register. Use the
+[maintenance procedure](../../docs/skills-evolution.md#maintainer-procedure-for-the-next-release)
+before importing another public release. GitHub receipts use the installed
+checkout or blob tree even when a branch moves during installation. Public
+API lookups stay on github.com under GH_HOST. OpenClaw use requires separate
+consent even if advisory audit is bypassed.
+
 The upstream API remains internal to ADG. The outer CLI still spawns one child.
 Update now calls the install pipeline in process. The old self-CLI resolver,
 argument forwarding and missing-entrypoint spans for nested updates are retired.
@@ -197,7 +204,7 @@ Do not edit files under `src/` casually: keeping them close to upstream eases a
 future re-sync or clean-room replacement. ADG-side glue lives outside this
 directory.
 
-## Local patches (re-apply after any re-sync)
+## Historical patches through v1.7.4 (retired checklist)
 
 These integration contracts must be carried forward when re-vendoring. Some
 are now provided directly by upstream; retained local deviations are marked
