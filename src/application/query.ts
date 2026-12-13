@@ -1,5 +1,8 @@
-import { lstatSync, statSync, readFileSync, readdirSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { lstatSync, statSync, realpathSync, readFileSync, readdirSync } from "node:fs";
+import { basename, isAbsolute, join } from "node:path";
+import { capabilities, type Target } from "../agents/capabilities.ts";
+import { exposedContents, pluginContents } from "../components.ts";
+import type { ComponentType } from "../types.ts";
 import type { Span } from "@opentelemetry/api";
 import { computeSkillFolderHash } from "../../vendor/skills/src/skills/hash.ts";
 import { sanitizeName } from "../../vendor/skills/src/skills/sanitize.ts";
@@ -14,7 +17,7 @@ import { resolveSelectionDependencies } from "../types.ts";
 
 export const operations = ["list", "discover", "search", "resolve", "inspect", "check"] as const;
 export type Domain = "plugins" | "skills";
-export type Request = { domain: Domain; operation: typeof operations[number]; term?: string };
+export type Request = { domain: Domain; operation: typeof operations[number]; term?: string; target?: Target };
 export interface Context {
   cwd: string;
   home: string;
@@ -30,7 +33,8 @@ export interface Item {
   name: string;
   state: "present" | "verified" | "missing" | "modified" | "unknown" | "untracked";
   version?: string;
-  reason?: "link" | "incomplete" | "no-content-hash" | "unreadable";
+  supported?: ComponentType[];
+  reason?: "placement-unknown" | "link" | "incomplete" | "no-content-hash" | "unreadable";
 }
 const remedies = {
   partial: "Inspect unreadable entries and retry.",
@@ -72,13 +76,13 @@ export function safeSegment(value: string) {
   return Boolean(value && !/[/\\:\x00-\x1f\x7f-\x9f]/.test(value) && value !== ".." && value !== ".");
 }
 
-type Entry = { name: string; path: string; version?: string; verify?: () => Promise<boolean> };
 // Existence-only probes hide denial and I/O failures as missing manifests.
 function hasManifest(dir: string) {
   return [ADG_MANIFEST_PATH, LEGACY_MANIFEST_PATH].some(relative =>
     statSync(join(dir, relative), { throwIfNoEntry: false })?.isFile());
 }
 
+type Entry = { name: string; path: string; version?: string; compatible?: (components: ComponentType[]) => ComponentType[]; verify?: () => Promise<boolean> };
 function plugins(dir: string): Entry[] {
   const entries: Entry[] = [];
   const stat = lstatSync(lockPath(dir), { throwIfNoEntry: false });
@@ -88,7 +92,11 @@ function plugins(dir: string): Entry[] {
     const segment = sourceDirSegment(row.origin);
     if (!safeSegment(name) || (segment !== null && !safeSegment(segment))) throw Error("Invalid identity");
     const path = installedPluginDir(dir, name, row.origin);
-    entries.push({ name, path, version: row.version, verify: async () => {
+    entries.push({ name, path, version: row.version, compatible: components => {
+      const manifest = readManifest(path);
+      const exposed = exposedContents(pluginContents(path, manifest), resolveSelectionDependencies(manifest, row.selection));
+      return components.filter(component => exposed[component].length > 0);
+    }, verify: async () => {
       const manifest = readManifest(path);
       const selection = resolveSelectionDependencies(manifest, row.selection);
       return folderHash(path, PROJECTION_DIRS, effectivePackageFilter(manifest, selection)) === row.installedHash;
@@ -150,10 +158,11 @@ function discover(dir: string, domain: Domain, known: Entry[]): Item[] {
 export async function query(ctx: Context, request: Request) {
   const start = performance.now();
   const items: Item[] = [];
+  let target: Awaited<ReturnType<ReturnType<typeof capabilities>>> | undefined;
   const finish = (status: Status) => {
     recordTelemetryEvent("adg.query", { "adg.domain": request.domain, "adg.operation": request.operation,
       "adg.result": status, "adg.count": items.length, "adg.duration_ms": performance.now() - start }, ctx.span);
-    return result(request, status, items);
+    return { ...result(request, status, items), ...(target && { agent: target.evidence }) };
   };
   const { domain, operation, term } = request;
   if (ctx.signal?.aborted) return finish("cancelled");
@@ -161,17 +170,28 @@ export async function query(ctx: Context, request: Request) {
     || !ctx.cwd || !ctx.home || (["resolve", "search", "inspect"].includes(operation) && !term)) return finish("action-required");
   try {
     const paths = roots(ctx);
-    const dir = paths[domain];
+    if (request.target) target = await capabilities(ctx)(request.target);
+    const dir = domain === "skills" && target ? target.skillsDir : paths[domain];
     const rows = domain === "plugins" ? plugins(dir) : skills(dir, paths.skillLock, ctx.scope === "global");
     let failed = 0;
     for (const row of rows) {
       if (ctx.signal?.aborted) return finish("cancelled");
       if (term && !(operation === "search" ? row.name.toLowerCase().includes(term.toLowerCase()) : row.name === term)) continue;
+      let supported: ComponentType[] | undefined;
       let reason: Item["reason"];
       let state: Item["state"] = "present";
       try {
-        const stat = lstatSync(row.path, { throwIfNoEntry: false });
-        if (!stat) state = "missing";
+        let stat = lstatSync(row.path, { throwIfNoEntry: false });
+        const perAgent = domain === "skills" && dir !== paths.skills;
+        if (perAgent && stat?.isSymbolicLink()) {
+          const canonical = join(paths.skills, basename(row.path));
+          const original = lstatSync(canonical, { throwIfNoEntry: false });
+          if (original?.isDirectory() && realpathSync(row.path) === realpathSync(canonical)) stat = original;
+        }
+        if (!stat && perAgent) {
+          state = "unknown";
+          reason = "placement-unknown";
+        } else if (!stat) state = "missing";
         else if (stat.isSymbolicLink()) {
           state = "unknown";
           reason = "link";
@@ -185,12 +205,13 @@ export async function query(ctx: Context, request: Request) {
           if (!row.verify) reason = "no-content-hash";
           state = !row.verify ? "unknown" : await row.verify() ? "verified" : "modified";
         }
+        if (target && row.compatible && !reason && state !== "missing") supported = row.compatible(target.evidence.components);
       } catch {
         state = "unknown";
         reason = "unreadable";
         failed++;
       }
-      items.push({ name: row.name, state, ...(reason && { reason }), ...(typeof row.version === "string" && { version: row.version }) });
+      items.push({ name: row.name, state, ...(supported && { supported }), ...(reason && { reason }), ...(typeof row.version === "string" && { version: row.version }) });
       ctx.progress?.(items.length);
     }
     if (ctx.signal?.aborted) return finish("cancelled");

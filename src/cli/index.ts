@@ -1,3 +1,4 @@
+import { TARGET_ALIASES } from "../agents/capabilities.ts";
 import { parseArgs } from "node:util";
 import { resolve } from "node:path";
 import { ADAPTER_TARGETS, type AdapterTarget } from "../adapters/index.ts";
@@ -311,6 +312,7 @@ plugin sets — and adapt each to both Claude and Codex runtimes from one manife
 Quick start:
   adg plugins add <owner/repo>     install plugins from a source (guided in a terminal)
   adg plugins list                 see what's installed
+  adg config explain               explain offline query preferences
   adg recover --help               preview restoring a missing payload
   adg query skills check           verify local canonical skills offline
   adg update                       upgrade the ADG CLI itself
@@ -439,12 +441,7 @@ export function scopeOf(values: ParsedValues): AgentScope {
 }
 
 /** Friendly `--target` aliases mapped onto canonical adapter target ids. */
-export const TARGET_ALIASES: Record<string, AdapterTarget> = {
-  anthropic: "claude",
-  openai: "codex",
-  agy: "antigravity",
-  gemini: "antigravity",
-};
+export { TARGET_ALIASES };
 
 export function resolveTargets(target: string | undefined | null): AdapterTarget[] {
   if (!target || target === "all") return [...ADAPTER_TARGETS];
