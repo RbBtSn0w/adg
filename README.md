@@ -214,6 +214,16 @@ plugins through it.
 See [docs/authoring.md](docs/authoring.md) to author a plugin, and
 [docs/agents-spec.md](docs/agents-spec.md) for the `.agents/` directory spec.
 
+### Local inspection and recovery
+
+Use `adg query skills check --json` for canonical installed content,
+`adg query plugins list --target codex` for supported components, and
+`adg config explain` for the source of query preferences. These queries
+are offline. Remote freshness and native activation require separate checks.
+`adg recover skills demo --from ./backup` previews a missing payload restore.
+Review the target and visibility before using the returned approval ID.
+See [application boundaries and recovery](docs/skills-evolution.md).
+
 ## Default plugin layout
 
 A repository without a manifest is also installable when it uses the standard

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { statSync, existsSync, readFileSync, readdirSync } from "node:fs";
 import { basename, join } from "node:path";
 import { resolveSkills } from "./skills.ts";
 import { COMPONENT_TYPES, type AdgManifest, type ComponentType, type PluginSelection } from "./types.ts";
@@ -35,9 +35,9 @@ function membersOf(dir: string, rel: string | undefined): string[] {
   if (!rel) return [];
   const abs = join(dir, rel);
   if (!existsSync(abs)) return [];
-  const files = collectFiles(abs);
-  if (files.length > 0) return files;
-  return [fileMemberName(abs)]; // a single file
+  const stat = statSync(abs);
+  if (stat.isFile()) return [fileMemberName(abs)];
+  return stat.isDirectory() ? collectFiles(abs) : [];
 }
 
 /** Server names declared in an MCP config file (mcpServers/servers map or flat map). */

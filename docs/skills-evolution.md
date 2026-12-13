@@ -72,10 +72,12 @@ locked subpaths separately; file URLs can carry a commit fragment. The
 shared OTel provider receives bounded events and subprocess outcomes. Raw
 upstream HTTP event delivery and arbitrary metadata forwarding stay disabled.
 
-## Proposed evolution, in reviewable increments
+## Design rationale and remaining work
 
-These are designs for subsequent changes. No new ADG public API, configuration
-file, plugin lock format or activation policy is introduced by the sync.
+The original design below describes the direction beyond the upstream sync.
+The implemented local subset and remaining boundaries are documented under
+the maintenance procedure, offline queries, recovery and query preferences.
+The internal interfaces are not a public SDK.
 
 ### 1. Make the fork measurable
 
@@ -316,3 +318,64 @@ rename is recoverable by rechecking the unchanged receipt. Other CLIs and
 direct filesystem edits do not participate in the ADG mutex. Stop external
 writers during recovery. No guarantee against malicious concurrent filesystem
 replacement is implied.
+
+## Query preferences and agent extension
+
+```mermaid
+flowchart TD
+  C[CLI] --> Q[Local queries]
+  C --> R[Recovery]
+  C --> P[Plugin commands]
+  C --> S[Isolated Skills CLI]
+  U[User policy] --> F[Query preferences]
+  F --> Q
+  Q --> A[Request agent capabilities]
+  A --> B[Selected runtime adapter]
+  P --> B
+  R --> Q
+  R --> M[Mutation mutex and domain receipts]
+  Q --> L[Read-only stores and content checks]
+  S --> V[Vendored install and update pipeline]
+```
+
+The registry resolves the intersection of plugin adapters and Skills
+identities. Claude maps to claude-code. Codex and Antigravity keep their IDs.
+A target selects the Skills directory or the set of exposed plugin components
+that the adapter can represent. It never changes the selected plugin store.
+Codex native registration is global. A detected marker proves neither runtime
+availability nor activation. Use plugins status for live observations.
+Shared Skills receipts cannot prove every agent should have a copy. A missing
+noncanonical target reports unknown placement. Only a link to the matching
+canonical folder is eligible for target verification. Global canonical bytes
+live under HOME while the receipt honors XDG_STATE_HOME.
+
+Use `adg config explain --json` to inspect values and sources, and
+`adg config validate` to validate enabled inputs. With no files the default
+format is text, target none and project input disabled. An optional user
+file at `~/.agents/adg.yaml` can contain:
+
+```yaml
+allowProject: true
+format: text
+target: none
+```
+
+With that opt-in, `.adg.yaml` in the working directory may supply only
+format and target. A later scalar replaces the earlier value. Precedence is
+defaults, user, enabled project, ADG_QUERY_FORMAT and ADG_QUERY_TARGET,
+then explicit --json, --quiet, --verbose (text) and --target. The user-only
+allowProject gate is evaluated before opening a project file. Use target
+none to clear an inherited target. These settings affect only query.
+A malformed enabled file fails before querying. Invalid keys, duplicate
+keys, aliases, custom tags, symlinks and files larger than 16 KiB are rejected.
+No .gitignore editing, implicit migration, credential lookup or execution
+preferences are supported. Remove the preferences to return to defaults.
+
+To add a shared target, implement the native Agent and adapter, register
+the plugin implementation and provide a typed definition in
+src/agents/capabilities.ts. Use a lazy loader, explicit home key, both
+scope paths and a vendored AgentType. Add tests for the two homes, missing
+markers, actual canonical links and supported components. The plugin
+registry remains open to independent plugins. Skills-only agents remain
+available through the vendored CLI. Detection lives for a single request.
+Construct another request after changing a directory, adapter or environment.

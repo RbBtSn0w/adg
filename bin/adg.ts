@@ -18,7 +18,6 @@ import { checkForUpdate, formatUpdateNotice } from "../src/update-check.ts";
 import { ui } from "../src/render/ui.ts";
 import { CliUsageError, PLUGIN_ALIASES, PLUGIN_COMMANDS, TARGET_ALIASES, TOP_USAGE, fail, wantsHelp } from "../src/cli/index.ts";
 import { ADAPTER_TARGETS } from "../src/adapters/index.ts";
-import { runPlugins } from "../src/cli/handlers.ts";
 import { getTracer, shutdownTelemetry, sanitizeArgs } from "../src/telemetry.ts";
 import { SpanKind, SpanStatusCode, propagation, context, type Span } from "@opentelemetry/api";
 import { withStoreMutex } from "../src/store-mutex.ts";
@@ -73,6 +72,10 @@ export function telemetryCountsAsOperation([domain, verb, ...rest]: string[]): b
   if (wantsHelp(args)) return false;
 
   switch (domain) {
+    case "query":
+      return verb === "plugins" || verb === "skills";
+    case "recover":
+      return rest.includes("--apply");
     case "plugins":
     case "plugin": {
       if (!verb) return false;
@@ -240,7 +243,7 @@ async function main(argv: string[]): Promise<number | void> {
     try {
       span.setAttribute("process.executable.name", "adg");
       span.setAttribute("process.pid", process.pid);
-      if (!["skills", "skill", "query", "recover"].includes(domain)) span.setAttribute("process.command_args", sanitizeArgs(["adg", ...argv]));
+      if (!["skills", "skill", "query", "recover", "config"].includes(domain)) span.setAttribute("process.command_args", sanitizeArgs(["adg", ...argv]));
       span.setAttribute("adg.command.is_operation", telemetryCountsAsOperation(argv));
       const scope = rest.includes("--global") && rest.includes("--project")
         ? "both"
@@ -262,12 +265,15 @@ async function main(argv: string[]): Promise<number | void> {
       // socket so it cannot delay process exit).
       const currentVersion = getVersion();
       span.setAttribute("cli.version", currentVersion);
-      if (domain !== "recover" && domain !== "query" && domain !== "update" && !(domain === "skills" && rest.some(arg => ["-q", "--quiet", "--json"].includes(arg)))) {
+      if (domain !== "config" && domain !== "recover" && domain !== "query" && domain !== "update" && !(domain === "skills" && rest.some(arg => ["-q", "--quiet", "--json"].includes(arg)))) {
         const latestVersion = checkForUpdate(currentVersion);
         if (latestVersion) process.stderr.write(formatUpdateNotice(currentVersion, latestVersion));
       }
 
       switch (domain) {
+        case "config":
+          outcome = await (await import("../src/cli/config.ts")).runConfig(argv.slice(1), span);
+          break;
         case "recover":
           outcome = await (await import("../src/cli/recover.ts")).runRecover(argv.slice(1), span);
           break;
@@ -278,7 +284,7 @@ async function main(argv: string[]): Promise<number | void> {
         case "plugin": // tolerated alias
           span.setAttribute("adg.command.domain", "plugins");
           if (verb) span.setAttribute("adg.command.verb", verb);
-          outcome = await runPlugins(verb, rest);
+          outcome = await (await import("../src/cli/handlers.ts")).runPlugins(verb, rest);
           break;
         case "skills":
         case "skill":
