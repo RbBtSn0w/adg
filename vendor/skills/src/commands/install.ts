@@ -106,6 +106,7 @@ export async function runInstallFromLock(args: string[]): Promise<void> {
       source: string;
       subagents?: string[];
       subpath?: string;
+      via?: string;
       github: boolean;
       /** Set when `source` is pinned to the locked commit: the ref the lock keeps tracking. */
       lockedRef?: { ref?: string };
@@ -157,11 +158,12 @@ export async function runInstallFromLock(args: string[]): Promise<void> {
     const download = entry.sourceType === 'download';
     // Generic Git URLs cannot encode a folder. Group by the locked folder as
     // well, otherwise a same-name mirror can win during discovery.
-    const subpath = entry.sourceType === 'git' ? lockedSubpathForUpdate(entry) : undefined;
-    const key = JSON.stringify([entry.sourceType, subpath, copy, installSource, pinned, entry.ref, subagents]);
+    const subpath =      entry.sourceType === 'git' || entry.sourceType === 'gitlab'        ? lockedSubpathForUpdate(entry)        : undefined;
+    const key = JSON.stringify([entry.sourceType, entry.via, subpath, copy, installSource, pinned, entry.ref, subagents]);
     const group = bySource.get(key) ?? {
       source: installSource,
       subagents,
+      via: entry.via,
       github: entry.sourceType === 'github',
       subpath,
       ...(pinned && { lockedRef: { ref: entry.ref } }),
@@ -213,9 +215,10 @@ export async function runInstallFromLock(args: string[]): Promise<void> {
 
   // Download every source at once, then install them in order
   const requests = [...bySource.values()].map(
-    ({ source, lockedRef, copy, download, skills, installNames, github, subpath, subagents }) => ({
+    ({ source, via, lockedRef, copy, download, skills, installNames, github, subpath, subagents }) => ({
       subagents,
       source,
+      via,
       lockedRef,
       copy,
       parsed: download
@@ -236,7 +239,7 @@ export async function runInstallFromLock(args: string[]): Promise<void> {
   let restoredCount = 0;
   for (const [
     index,
-    { source, lockedRef, copy, subagents, skills: sourceNames, lockKeys: skills, installNames },
+    { source, via, lockedRef, copy, subagents, skills: sourceNames, lockKeys: skills, installNames },
   ] of requests.entries()) {
     const fetchedSource = fetched[index]!;
     // Fetched at the locked commit; the lock keeps tracking the branch or tag it came from.
@@ -246,6 +249,7 @@ export async function runInstallFromLock(args: string[]): Promise<void> {
         : fetchedSource,
       {
         skills: sourceNames,
+        via,
         // Install each found skill under every name the lock has it as
         ...(skills.some((name) => lock.skills[name]?.skillName) && {
           select: async (found: Skill[]) =>

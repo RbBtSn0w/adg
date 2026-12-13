@@ -2040,6 +2040,12 @@ export async function updateProjectSkills(
         const current = skillPath && skillAt.get(skillPath);
         if (!skillPath || !current) continue;
 
+        if (current.name !== (skill.entry.skillName ?? skill.name)) {
+          console.error(`Skill name changed at ${skillPath}. Retained ${skill.name}. Review the new name before reinstalling.`);
+          failCount++;
+          continue;
+        }
+
         // Hash the clone the same way `add` records computedHash, so an
         // unchanged skill is not reinstalled.
         const locked = asLocked(current, { name: skill.name, skillName: skill.entry.skillName });

@@ -34,7 +34,7 @@
     },
     "snapshots": {
       "kind": "fix",
-      "reason": "Refresh discovered, downloaded and well-known Eve receipts. Verify frozen well-known bytes before installation, preserve well-known placement, audit discoveries, count installation failures, use installed checkout evidence, isolate remote root files, preserve transient progress and count failed sources.",
+      "reason": "Reject name drift before Git updates. Refresh discovered, downloaded and well-known Eve receipts. Verify frozen well-known bytes before installation, preserve well-known placement, audit discoveries, count installation failures, use installed checkout evidence, isolate remote root files, preserve transient progress and count failed sources.",
       "removeWhen": "Receipts, root file boundaries and progress match in add and update.",
       "tests": [
         "test/skills-folder-hash.test.ts",
@@ -45,7 +45,7 @@
     },
     "restore": {
       "kind": "compatibility",
-      "reason": "Preserve case-only aliases and Eve placements, restore file URL commits and locked subpaths, pin public hosts and require explicit public visibility.",
+      "reason": "Keep sync ownership and GitLab folder constraints. Preserve case-only aliases and Eve placements, restore file URL commits and locked subpaths, pin public hosts and require explicit public visibility.",
       "removeWhen": "Upstream restores local mirrors and rejects unknown visibility.",
       "tests": [
         "test/skills-add.test.ts",
@@ -74,7 +74,7 @@
     },
     "manifest": {
       "kind": "backport",
-      "reason": "Stop cleanup on malformed or escaping project manifests. Enforce frozen hashes on cached remote skills. Keep pinned fetches within the current selectors.",
+      "reason": "Verify cached Eve copies before pruning. Stop cleanup on malformed or escaping project manifests. Enforce frozen hashes on cached remote skills. Keep pinned fetches within the current selectors.",
       "removeWhen": "Release contains upstream PR 3041 and validates cached remote bytes.",
       "tests": [
         "test/skills-lock-migration.test.ts",
@@ -232,7 +232,7 @@
     },
     "src/commands/install.ts": {
       "upstream": "64e12c4fb82b1e5fca4b15915064a26ddd520af0009ae3630fe9e3c9bea2fcbc",
-      "local": "bae799781cc3020ae77785600faa8e3d3c0a0a0df6bd65ae52d7878001907ee6",
+      "local": "03f001efdbb9ae914314f2dac5646e6e83deef7888515539de60a8d1aaccbdf1",
       "patch": "restore"
     },
     "src/commands/list.ts": {
@@ -251,7 +251,7 @@
     },
     "src/commands/sync.ts": {
       "upstream": "9e18466254451e5bdbecc86f4f058c699dcde7ad9dcda2901143b089a98510e2",
-      "local": "bdae231a91fc5e94345a3611199575b8931f0eea2924fc67a0a2af374c3920a6",
+      "local": "6d89cb2c75dc36c08667bf2ea4034959cb3fd077162ce0e3c629fdcbf5ef0215",
       "patch": "manifest"
     },
     "src/commands/update/notice.ts": {
@@ -273,7 +273,7 @@
     },
     "src/commands/update/update.ts": {
       "upstream": "436368dfdbe950e85b00e47db616f92572db89d830bb460d87f6395e70b5b8f5",
-      "local": "fa0a3a801ca1606770ae4d910ccc2c74ad23b34d948dcc98817ea43ebd0a2e77",
+      "local": "39e1033a66d15e25fc160a76cbe07a2e2a5c80e39e3e330088f5c6b0fba9f36c",
       "patch": "snapshots"
     },
     "src/commands/use.ts": {

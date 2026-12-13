@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { initTestGitRepo, tmp } from "./helpers.ts";
 import { spawnAdg } from "./sandbox-helpers.mjs";
 
@@ -358,5 +358,72 @@ test("Eve relinks remain removable without mutating frozen locks or adopting edi
     writeFileSync(file, readFileSync(file, "utf8") + "\nEdited\n");
     cli("remove", "demo", "--agent", "eve");
     assert.match(readFileSync(file, "utf8"), /Edited/);
+  });
+});
+
+test("writable restore retains sync ownership", () => {
+  withGitSkills((project, source, add, cli) => {
+    add("demo");
+    writeFileSync(join(project, "package.json"), JSON.stringify({ name: "fixture", skills: [source] }));
+    cli("sync", "-a", "codex", "--no-frozen-lockfile");
+    const owner = () => JSON.parse(readFileSync(join(project, "skills-lock.json"), "utf8")).skills.demo.via;
+    const before = owner();
+    assert.ok(before);
+    rmSync(join(project, ".agents/skills/demo"), { recursive: true });
+    cli("install", "-a", "codex", "--no-frozen-lockfile");
+    assert.equal(owner(), before);
+  });
+});
+
+test("sync prunes only unchanged cached Eve copies", () => {
+  withGitSkills((project, source, add, cli) => {
+    add("demo");
+    add("edited");
+    const declare = (skills: string[]) => writeFileSync(join(project, "package.json"),
+      JSON.stringify({ name: "fixture", skills }));
+    declare([source]);
+    cli("sync", "-a", "codex", "--no-frozen-lockfile");
+    cli("sync", "-a", "eve", "--frozen-lockfile");
+    const folder = join(project, "agent/skills");
+    assert.ok(existsSync(join(folder, "demo/SKILL.md")));
+    const edited = join(folder, "edited/SKILL.md");
+    writeFileSync(edited, "local");
+    declare([]);
+    cli("sync", "-a", "eve", "--no-frozen-lockfile");
+    assert.ok(!existsSync(join(folder, "demo")));
+    assert.equal(readFileSync(edited, "utf8"), "local");
+  });
+});
+
+for (const gitlab of [true, false]) test(gitlab ? "GitLab receipt restores its locked folder" :
+  "Git update rejects name drift before writing", () => {
+  withGitSkills((project, source, add, cli) => {
+    add("demo");
+    cli("add", source, "-a", "codex");
+    const repo = fileURLToPath(source);
+    const lock = join(project, "skills-lock.json");
+    const original = readFileSync(lock);
+    const installed = join(project, ".agents/skills/demo");
+    const path = join(repo, gitlab ? "" : "skills/demo", "SKILL.md");
+    writeFileSync(path, `---\nname: ${gitlab ? "demo" : "other"}\ndescription: Changed\n---\nChanged\n`);
+    execFileSync("git", ["-C", repo, "add", "."]);
+    execFileSync("git", ["-C", repo, "commit", "-qm", "test: change source"]);
+    if (gitlab) {
+      const data = JSON.parse(original.toString());
+      data.skills.demo.sourceType = "gitlab";
+      data.skills.demo.commit = execFileSync("git", ["-C", repo, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+      writeFileSync(lock, JSON.stringify(data));
+      rmSync(installed, { recursive: true });
+      cli("install", "-a", "codex", "--frozen-lockfile");
+    } else {
+      const { result } = spawnAdg(["skills", "update", "-y"], {
+        cwd: project, isolationRoot: join(project, "sandbox"), timeout: 30000,
+        env: { HOME: project, USERPROFILE: project, DISABLE_TELEMETRY: "1" },
+      });
+      assert.match(result.stdout + result.stderr, /name changed/i);
+      assert.ok(!existsSync(join(project, ".agents/skills/other")));
+      assert.deepEqual(readFileSync(lock), original);
+    }
+    assert.match(readFileSync(join(installed, "SKILL.md"), "utf8"), /Body/);
   });
 });

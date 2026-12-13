@@ -9,6 +9,7 @@ import { parse as parseYaml } from 'yaml';
 import { shortenPath } from '../ui/format.ts';
 import { hasSkillMd, parseSkillMd } from '../skills/discovery.ts';
 import {
+  expectedEveHash,
   installSkillForAgent,
   getCanonicalPath,
   getCanonicalSkillsDir,
@@ -497,14 +498,18 @@ async function foreignDestination(
 async function isUnmanagedRepoDir(
   dest: string,
   cwd: string,
-  lockEntry: LocalSkillLockEntry | undefined
+  lockEntry: LocalSkillLockEntry | undefined,
+  eveSource?: string
 ): Promise<boolean> {
   const firstSegment = relative(cwd, dest).split(sep)[0] ?? '';
   if (firstSegment.startsWith('.')) return false;
   const stats = await lstat(dest).catch(() => null);
   if (!stats || stats.isSymbolicLink()) return false;
   const hash = await computeSkillFolderHash(dest).catch(() => undefined);
-  return hash === undefined || (hash !== lockEntry?.computedHash && hash !== lockEntry?.eveHash);
+  if (!hash || !lockEntry) return true;
+  if (hash === lockEntry.computedHash || hash === lockEntry.eveHash) return false;
+  if (!eveSource || lockEntry.eveHash) return true;
+  return hash !== await expectedEveHash(eveSource, lockEntry.computedHash).catch(() => undefined);
 }
 
 async function linksIntoNodeModules(path: string): Promise<boolean> {
@@ -593,13 +598,14 @@ async function pruneStaleSkills(
       continue;
     }
     const canonicalDir = join(canonicalBase, name);
-    const destinations = new Set([
-      canonicalDir,
-      ...allAgents.map((agent) => getInstallPath(name, agent, { cwd })),
-    ]);
+    // A frozen cache relink has no Eve receipt. Keep the canonical evidence until last.
+    const eveDir = getInstallPath(name, 'eve', { cwd });
+    const destinations = new Set(allAgents.map((agent) => getInstallPath(name, agent, { cwd })));
+    destinations.delete(canonicalDir);
+    destinations.add(canonicalDir);
     for (const dest of destinations) {
       if (await foreignDestination(dest, canonicalDir, lockEntry, cwd)) continue;
-      if (dest !== canonicalDir && (await isUnmanagedRepoDir(dest, cwd, lockEntry))) {
+      if (dest !== canonicalDir && (await isUnmanagedRepoDir(dest, cwd, lockEntry, dest === eveDir ? canonicalDir : undefined))) {
         warn(diagnostics.SKILLS_REMOVE_UNMANAGED_DIR_KEPT({ path: shortenPath(dest, cwd) }));
         continue;
       }
