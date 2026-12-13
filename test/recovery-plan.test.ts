@@ -148,6 +148,11 @@ test("plugin recovery cleans read-only staging without changing backup permissio
   rmSync(installed.installedTo, { recursive: true });
   const restricted = join(source, "skills/hello");
   const mode = statSync(restricted).mode & 0o777;
+  const manifest = join(source, ".agents/.plugin.json");
+  const original = readFileSync(manifest);
+  const manifestMode = statSync(manifest).mode & 0o777;
+  chmodSync(manifest, 0o444);
+  const readOnlyMode = statSync(manifest).mode & 0o777;
   chmodSync(restricted, 0o555);
   try {
     const before = statSync(restricted).mode;
@@ -155,9 +160,13 @@ test("plugin recovery cleans read-only staging without changing backup permissio
     assert.equal(plan.action, "restore");
     assert.equal((await applyRecovery(ctx, request, plan.id)).status, "restored");
     assert.equal(statSync(restricted).mode, before);
+    assert.deepEqual(readFileSync(manifest), original);
+    assert.equal(statSync(manifest).mode & 0o777, readOnlyMode);
+    assert.equal(statSync(join(installed.installedTo, ".agents/.plugin.json")).mode & 0o777, readOnlyMode);
     assert.equal((await planRecovery(ctx, request)).action, "keep");
     assert.ok(!readdirSync(pluginsDir).some(name => name.startsWith(".adg-recovery-")));
   } finally {
+    chmodSync(manifest, manifestMode);
     chmodSync(restricted, mode);
     for (const dir of [installed.installedTo, ...readdirSync(pluginsDir)
       .filter(name => name.startsWith(".adg-recovery-")).map(name => join(pluginsDir, name, "source"))]) {
