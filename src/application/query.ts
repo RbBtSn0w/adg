@@ -132,8 +132,11 @@ function discover(dir: string, domain: Domain, known: Entry[]): Item[] {
       } else if (hasManifest(path)) items.push({ name, state: "untracked" });
       else for (const nested of children(path)) {
         const candidate = join(path, nested);
-        if (safeSegment(nested) && !paths.has(candidate) && hasManifest(candidate)) {
-          items.push({ name: nested, state: "untracked" });
+        if (!safeSegment(nested) || paths.has(candidate)) continue;
+        try {
+          if (hasManifest(candidate)) items.push({ name: nested, state: "untracked" });
+        } catch {
+          items.push({ name: nested, state: "unknown", reason: "unreadable" });
         }
       }
     } catch {

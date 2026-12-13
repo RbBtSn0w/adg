@@ -179,3 +179,28 @@ test("plugin list distinguishes inaccessible manifests from absence", async t =>
     chmodSync(plugin, 0o700);
   }
 });
+
+test("nested plugin errors identify the plugin and preserve readable siblings", async t => {
+  if (process.platform === "win32" || process.getuid?.() === 0) return t.skip("requires Unix permission enforcement");
+  const { chmodSync } = await import("node:fs");
+  const ctx = context();
+  const group = join(ctx.cwd, ".agents/plugins/owner__repo");
+  for (const name of ["alpha", "beta", "zeta"]) {
+    mkdirSync(join(group, name, ".agents"), { recursive: true });
+    writeFileSync(join(group, name, ".agents/.plugin.json"), "{}");
+  }
+  chmodSync(join(group, "beta"), 0);
+  try {
+    for (const operation of ["discover", "check"] as const) {
+      const data = await query(ctx, { domain: "plugins", operation });
+      assert.equal(data.status, "partial");
+      assert.deepEqual(data.items.sort((a, b) => a.name.localeCompare(b.name)), [
+        { name: "alpha", state: "untracked" },
+        { name: "beta", state: "unknown", reason: "unreadable" },
+        { name: "zeta", state: "untracked" },
+      ]);
+    }
+  } finally {
+    chmodSync(join(group, "beta"), 0o700);
+  }
+});
