@@ -336,3 +336,27 @@ test("discovered Git skills record the transformed Eve copy for removal", () => 
     assert.ok(!existsSync(folder));
   });
 });
+
+test("Eve relinks remain removable without mutating frozen locks or adopting edits", () => {
+  withGitSkills((project, source, add, cli) => {
+    add("demo");
+    cli("add", source, "--agent", "codex");
+    const lock = join(project, "skills-lock.json");
+    const before = readFileSync(lock);
+    const folder = join(project, "agent/skills/demo");
+    cli("install", "--agent", "eve", "--frozen-lockfile");
+    assert.deepEqual(readFileSync(lock), before);
+    assert.ok(existsSync(join(folder, "SKILL.md")));
+    cli("remove", "demo", "--agent", "eve");
+    assert.ok(!existsSync(folder));
+
+    cli("add", source, "--agent", "codex");
+    cli("install", "--agent", "eve", "--no-frozen-lockfile");
+    const entry = JSON.parse(readFileSync(lock, "utf8")).skills.demo;
+    assert.ok(entry.eveHash && entry.eveHash !== entry.computedHash);
+    const file = join(folder, "SKILL.md");
+    writeFileSync(file, readFileSync(file, "utf8") + "\nEdited\n");
+    cli("remove", "demo", "--agent", "eve");
+    assert.match(readFileSync(file, "utf8"), /Edited/);
+  });
+});

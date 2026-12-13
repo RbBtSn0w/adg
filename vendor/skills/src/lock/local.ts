@@ -309,6 +309,17 @@ export async function addSkillToLocalLock(
   });
 }
 
+/** Do not replace a receipt another writer changed while the copy was being made. */
+export async function recordEveRelink(name: string, entry: LocalSkillLockEntry, eveHash: string, cwd: string) {
+  const path = getLocalLockPath(cwd);
+  await withLocalLock(path, async () => {
+    const lock = await readLocalLockForPinning(cwd);
+    if (!isDeepStrictEqual(lock.skills[name], entry)) throw Error('Skill lock changed during relink');
+    lock.skills[name] = { ...entry, eveHash };
+    await writeLocalLockUnlocked(lock, cwd, path);
+  });
+}
+
 /** Pin entries that still match what the caller verified before fetching. */
 export async function pinLocalSkillCommits(
   pins: readonly { name: string; entry: LocalSkillLockEntry; commit: string }[],

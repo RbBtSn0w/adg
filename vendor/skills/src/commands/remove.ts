@@ -28,6 +28,7 @@ import {
 import { hasSkillMd } from '../skills/discovery.ts';
 import type { AgentType } from '../types.ts';
 import {
+  expectedEveHash,
   getInstallPath,
   getCanonicalPath,
   getCanonicalSkillsDir,
@@ -404,14 +405,21 @@ async function isUnmanagedProjectDir(
   path: string,
   cwd: string,
   entry: LocalSkillLockEntry | undefined,
-  eve: boolean
+  eve: boolean,
+  canonicalPath: string
 ): Promise<boolean> {
   const firstSegment = relative(cwd, path).split(sep)[0] ?? '';
   if (firstSegment.startsWith('.')) return false;
   if (!entry) return true;
   if (entry.sourceType === 'local' && pathsOverlap(entry.source, path)) return true;
   const hash = await computeSkillFolderHash(path).catch(() => undefined);
-  return !hash || (hash !== entry.computedHash && !(eve && hash === entry.eveHash));
+  if (!hash) return true;
+  if (hash === entry.computedHash) return false;
+  if (!eve) return true;
+  // Frozen relinks cannot persist an Eve receipt. Never infer it from the copy itself.
+  const expected = entry.eveHash ??
+    await expectedEveHash(canonicalPath, entry.computedHash).catch(() => undefined);
+  return hash !== expected;
 }
 
 export interface RemoveSkillResult {
@@ -510,7 +518,7 @@ export async function removeInstalledSkills(
             if (
               projectLock &&
               !stats.isSymbolicLink() &&
-              (await isUnmanagedProjectDir(pathToCleanup, cwd, projectLock[skillName], agentKey === 'eve'))
+              (await isUnmanagedProjectDir(pathToCleanup, cwd, projectLock[skillName], agentKey === 'eve', canonicalPath))
             ) {
               warn(diagnostics.SKILLS_REMOVE_UNMANAGED_DIR_KEPT({ path: pathToCleanup }));
               continue;

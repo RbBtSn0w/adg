@@ -1,7 +1,7 @@
 import { existsSync } from 'fs';
 import * as p from '@clack/prompts';
 import { pc } from '../ui/color.ts';
-import { getLockedSkillState, readLocalLock } from '../lock/local.ts';
+import { computeSkillFolderHash, getLockedSkillState, readLocalLock, recordEveRelink } from '../lock/local.ts';
 import { fetchSources, installFromSource, renameSkill } from './add/pipeline.ts';
 import { buildInstallTargets } from './add/targets.ts';
 import { runSync, parseSyncOptions } from './sync.ts';
@@ -16,7 +16,7 @@ import { buildLocalUpdateSource, lockedSubpathForUpdate } from './update/source.
 import { pinProjectSkillCommits } from './update/update.ts';
 import { parseSource } from '../sources/parser.ts';
 import { isCI } from '../utils/ci.ts';
-import { getCanonicalPath, getInstallPath, installSkillForAgent } from '../agents/installer.ts';
+import { expectedEveHash, getCanonicalPath, getInstallPath, installSkillForAgent } from '../agents/installer.ts';
 import { getLastSelectedAgents } from '../lock/global.ts';
 import type { AgentType, Skill } from '../types.ts';
 
@@ -208,7 +208,7 @@ export async function runInstallFromLock(args: string[]): Promise<void> {
     // Nothing is fetched or installed; node_modules entries below are reported by sync's own dry run.
     bySource.clear();
   } else {
-    await linkInstalledSkills(alreadyInstalled, lock, linkedAgents, cwd);
+    await linkInstalledSkills(alreadyInstalled, lock, linkedAgents, cwd, frozen);
   }
 
   // Download every source at once, then install them in order
@@ -338,7 +338,8 @@ async function linkInstalledSkills(
   skillNames: string[],
   lock: Awaited<ReturnType<typeof readLocalLock>>,
   targetAgents: AgentType[],
-  cwd: string
+  cwd: string,
+  frozen: boolean
 ): Promise<void> {
   for (const name of skillNames) {
     const path = getCanonicalPath(name, { cwd });
@@ -352,6 +353,19 @@ async function linkInstalledSkills(
         mode,
         createMissingAgentRoot: true,
       });
+      const entry = lock.skills[name];
+      if (agent === 'eve' && !frozen && result.success && !result.skipped && entry && !entry.eveHash) {
+        try {
+          const expected = await expectedEveHash(path, entry.computedHash);
+          if (expected && expected !== entry.computedHash && expected === await computeSkillFolderHash(result.path)) {
+            await recordEveRelink(name, entry, expected, cwd);
+            entry.eveHash = expected;
+          }
+        } catch {
+          p.log.error('Could not verify or record the Eve relink. Check the project lock before retrying.');
+          process.exitCode = 1;
+        }
+      }
       if (!result.success) {
         p.log.error(
           `Failed to link ${pc.cyan(name)} to ${agents[agent].displayName}: ${result.error}`

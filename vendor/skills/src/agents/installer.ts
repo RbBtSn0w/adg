@@ -31,7 +31,7 @@ import { diagnostics, warn } from '../diagnostics.ts';
 import { parseFrontmatter, setFrontmatterName } from '../skills/frontmatter.ts';
 import { stringify } from 'yaml';
 import { parseSkillMd } from '../skills/discovery.ts';
-import { isAllowedLinkTarget, isExcluded, isExcludedPath, linkRoot } from '../skills/hash.ts';
+import { collectSkillFolderFiles, hashSkillFiles, isAllowedLinkTarget, isExcluded, isExcludedPath, linkRoot } from '../skills/hash.ts';
 import { sanitizeMetadata, sanitizeName } from '../skills/sanitize.ts';
 
 export { sanitizeName };
@@ -481,6 +481,15 @@ export async function setInstalledSkillName(path: string, name: string): Promise
   const raw = await readFile(file, 'utf-8');
   const renamed = setFrontmatterName(raw, name);
   if (renamed !== raw) await writeFile(file, renamed, 'utf-8');
+}
+
+/** Reproduce a frozen relink only from a verified canonical snapshot. */
+export async function expectedEveHash(path: string, lockedHash: string): Promise<string | undefined> {
+  const files = await collectSkillFolderFiles(path);
+  if (hashSkillFiles(files) !== lockedHash) return undefined;
+  return hashSkillFiles(files.map(file => basename(file.path).toLowerCase() === 'skill.md'
+    ? { ...file, content: stripIgnoredEveFrontmatter(file.content.toString()) }
+    : file));
 }
 
 function stripIgnoredEveFrontmatter(raw: string): string {

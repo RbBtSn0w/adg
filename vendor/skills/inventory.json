@@ -55,7 +55,7 @@
     },
     "eve": {
       "kind": "fix",
-      "reason": "Record and match Eve transformed content only at Eve placements.",
+      "reason": "Record and match Eve transformed content only at Eve placements. Derive frozen relink evidence from the verified canonical snapshot.",
       "removeWhen": "Eve copies use installed evidence on removal.",
       "tests": [
         "test/skills-lock-migration.test.ts",
@@ -151,7 +151,8 @@
     },
     "src/agents/installer.ts": {
       "upstream": "985f526c9f26388b3ed8ef06448959501755b188cbebce899d5e59e70547917f",
-      "local": "985f526c9f26388b3ed8ef06448959501755b188cbebce899d5e59e70547917f"
+      "local": "e03b43e57dc1369f6305abe1a778edb6887317f663f00ca3ba6d1bf0ac19c362",
+      "patch": "eve"
     },
     "src/api/agents.ts": {
       "upstream": "d09e0db71b0e3af26346b2be065bc9a792a2d26eade3aac1c431f1b4b424a57a",
@@ -231,7 +232,7 @@
     },
     "src/commands/install.ts": {
       "upstream": "64e12c4fb82b1e5fca4b15915064a26ddd520af0009ae3630fe9e3c9bea2fcbc",
-      "local": "cc74ab8d4f103bc1f3dd3e7dd5d8550f7f1156699c50d4f669248cd353160f85",
+      "local": "bae799781cc3020ae77785600faa8e3d3c0a0a0df6bd65ae52d7878001907ee6",
       "patch": "restore"
     },
     "src/commands/list.ts": {
@@ -245,7 +246,7 @@
     },
     "src/commands/remove.ts": {
       "upstream": "3d7c0dbf916cad74e12cf15a9ac362102fdc3099a01f6a3c1c951e61939fae1d",
-      "local": "a23f1c31d89abd94b60dab5ab06dd925eee002210372517182c5da0458b28e36",
+      "local": "86a93f9f6b3ddf8ee56e8bd3ac2fc8f9008ba5717cb766499ce014ab80c5fa1c",
       "patch": "eve"
     },
     "src/commands/sync.ts": {
@@ -301,7 +302,7 @@
     },
     "src/lock/local.ts": {
       "upstream": "5336be4495bce24d748be2afc65fa2b151eeea874696933cb835a389dd7ffb8d",
-      "local": "06fbcc6f4cd3f22685768c3731028d08db102bb43fed0258070d347f62626029",
+      "local": "737327c0962a650aa3678e824e2df8eeac2d7d27e90d93873dbd4bc664921d80",
       "patch": "migration"
     },
     "src/security/audit.ts": {
