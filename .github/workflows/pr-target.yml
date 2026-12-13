@@ -4,7 +4,7 @@ on:
   pull_request:
     types: [opened, edited, reopened, synchronize]
 permissions:
-  contents: read
+  pull-requests: read
 jobs:
   check-base-branch:
     name: Validate base branch
@@ -13,8 +13,29 @@ jobs:
       - env:
           BASE: ${{ github.event.pull_request.base.ref }}
           HEAD: ${{ github.event.pull_request.head.ref }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          PR: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
+        shell: node {0}
         run: |
-          if [ "$BASE" != main ]; then
-            echo "::error::PR $HEAD targets $BASE; open reviewed contributions against main."
-            exit 1
-          fi
+          const { BASE, HEAD, SHA, PR, GH_TOKEN, GITHUB_API_URL, GITHUB_REPOSITORY } = process.env;
+          if (BASE === "main") process.exit(0);
+
+          // A member's immediate base differs from the native stack's integration trunk.
+          async function validate() {
+            const response = await fetch(`${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/pulls/${PR}`, {
+              headers: { Authorization: `Bearer ${GH_TOKEN}` },
+              signal: AbortSignal.timeout(15000),
+            });
+            if (!response.ok) throw new Error("Cannot verify stack membership.");
+            const { head, base, stack } = await response.json();
+            if (head.ref !== HEAD || head.sha !== SHA || base.ref !== BASE)
+              throw new Error("PR changed since the event. Validate the latest revision.");
+            if (stack?.base?.ref !== "main" || !Number.isInteger(stack.position) ||
+                !Number.isInteger(stack.size) || stack.position < 2 || stack.position > stack.size)
+              throw new Error("Target main directly or use a native stack rooted at main.");
+          }
+          validate().catch(error => {
+            console.error(`::error::${error.message}`);
+            process.exitCode = 1;
+          });

@@ -7,6 +7,11 @@ than PR style. Real merge metadata and the first initialization snapshot are han
 from commit ancestry; malformed ordinary commits and fake merges still fail. No
 commit SHA exemptions are permitted.
 
+A native GitHub stack may target its preceding member when the stack trunk
+is `main`. Target validation checks the current GitHub PR metadata against the
+event head and direct base. A branch name alone never grants an exception.
+Ordinary PRs must still target `main` directly.
+
 ## PR dev previews
 
 After the CI test matrix passes for a PR targeting `main`, the **PR dev

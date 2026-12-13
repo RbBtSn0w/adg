@@ -393,6 +393,30 @@ test("PR target validation uses each stack member's own refs", () => {
   assert.doesNotMatch(workflow, /\$\{\{\s*github\.(?:base_ref|head_ref)\s*\}\}/);
 });
 
+test("only a current native stack rooted at main permits an intermediate base", () => {
+  const workflow = YAML.parse(readFileSync(resolve(".github/workflows/pr-target.yml"), "utf8"));
+  const step = workflow.jobs["check-base-branch"].steps[0];
+  const member = {
+    base: { ref: "parent" }, head: { ref: "child", sha: "abc" },
+    stack: { base: { ref: "main" }, position: 2, size: 3 },
+  };
+  const run = (response: unknown, base = "parent") => spawnSync(process.execPath, ["-e", `
+    globalThis.fetch = async () => {
+      if (process.env.BASE === "main") process.exit(2);
+      return { ok: true, json: async () => (${JSON.stringify(response)}) };
+    };
+    ${step.run}
+  `], { env: { BASE: base, HEAD: "child", SHA: "abc" }, encoding: "utf8" }).status;
+  assert.equal(step.shell, "node {0}");
+  assert.equal(run(null, "main"), 0);
+  assert.equal(run(member), 0);
+  assert.equal(run({ ...member, stack: null }), 1);
+  assert.equal(run({ ...member, stack: { ...member.stack, base: { ref: "other" } } }), 1);
+  assert.equal(run({ ...member, stack: { ...member.stack, position: 1 } }), 1);
+  assert.equal(run({ ...member, head: { ...member.head, sha: "old" } }), 1);
+  assert.equal(run(member, "old-parent"), 1);
+});
+
 test("maintenance scripts preserve Windows process and filesystem semantics", () => {
   const packageSmoke = readFileSync(resolve("scripts/check-package-smoke.mjs"), "utf8");
   const vendorUpstream = readFileSync(resolve("scripts/check-vendor-upstream.mjs"), "utf8");
