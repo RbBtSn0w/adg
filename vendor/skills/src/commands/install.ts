@@ -3,6 +3,7 @@ import * as p from '@clack/prompts';
 import { pc } from '../ui/color.ts';
 import { getLockedSkillState, readLocalLock } from '../lock/local.ts';
 import { fetchSources, installFromSource, renameSkill } from './add/pipeline.ts';
+import { buildInstallTargets } from './add/targets.ts';
 import { runSync, parseSyncOptions } from './sync.ts';
 import {
   agents,
@@ -103,6 +104,7 @@ export async function runInstallFromLock(args: string[]): Promise<void> {
     string,
     {
       source: string;
+      subagents?: string[];
       subpath?: string;
       github: boolean;
       /** Set when `source` is pinned to the locked commit: the ref the lock keeps tracking. */
@@ -122,6 +124,12 @@ export async function runInstallFromLock(args: string[]): Promise<void> {
       continue;
     }
 
+    const subagents = entry.subagents;
+    if (subagents !== undefined && (!Array.isArray(subagents) || !subagents.length ||
+        subagents.some((s) => typeof s !== 'string' || /[/\\]/.test(s) || s === '.' || s === '..'))) {
+      failedSkills.push(skillName);
+      continue;
+    }
     if (!force) {
       const state = await getLockedSkillState(skillName, entry, cwd);
       if (state === 'tracked') {
@@ -150,9 +158,10 @@ export async function runInstallFromLock(args: string[]): Promise<void> {
     // Generic Git URLs cannot encode a folder. Group by the locked folder as
     // well, otherwise a same-name mirror can win during discovery.
     const subpath = entry.sourceType === 'git' ? lockedSubpathForUpdate(entry) : undefined;
-    const key = JSON.stringify([entry.sourceType, subpath, copy, installSource, pinned, entry.ref]);
+    const key = JSON.stringify([entry.sourceType, subpath, copy, installSource, pinned, entry.ref, subagents]);
     const group = bySource.get(key) ?? {
       source: installSource,
+      subagents,
       github: entry.sourceType === 'github',
       subpath,
       ...(pinned && { lockedRef: { ref: entry.ref } }),
@@ -204,7 +213,8 @@ export async function runInstallFromLock(args: string[]): Promise<void> {
 
   // Download every source at once, then install them in order
   const requests = [...bySource.values()].map(
-    ({ source, lockedRef, copy, download, skills, installNames, github, subpath }) => ({
+    ({ source, lockedRef, copy, download, skills, installNames, github, subpath, subagents }) => ({
+      subagents,
       source,
       lockedRef,
       copy,
@@ -226,7 +236,7 @@ export async function runInstallFromLock(args: string[]): Promise<void> {
   let restoredCount = 0;
   for (const [
     index,
-    { source, lockedRef, copy, skills: sourceNames, lockKeys: skills, installNames },
+    { source, lockedRef, copy, subagents, skills: sourceNames, lockKeys: skills, installNames },
   ] of requests.entries()) {
     const fetchedSource = fetched[index]!;
     // Fetched at the locked commit; the lock keeps tracking the branch or tag it came from.
@@ -246,6 +256,7 @@ export async function runInstallFromLock(args: string[]): Promise<void> {
             ),
         }),
         agents: targetAgents,
+        subagents,
         ...(copy && { installMode: 'copy' as const }),
         ...(frozen && { frozenLock: lock }),
       }
@@ -332,10 +343,12 @@ async function linkInstalledSkills(
   for (const name of skillNames) {
     const path = getCanonicalPath(name, { cwd });
     const mode = lock.skills[name]?.installMode === 'copy' ? 'copy' : 'symlink';
-    for (const agent of targetAgents) {
-      if (existsSync(getInstallPath(name, agent, { cwd }))) continue;
+    const targets = buildInstallTargets(targetAgents, (lock.skills[name]?.subagents ?? ['']).map(s => s || undefined));
+    for (const { agent, subagent } of targets) {
+      if (existsSync(getInstallPath(name, agent, { cwd, eveSubagent: subagent }))) continue;
       const result = await installSkillForAgent({ name, description: '', path }, agent, {
         cwd,
+        eveSubagent: subagent,
         mode,
         createMissingAgentRoot: true,
       });

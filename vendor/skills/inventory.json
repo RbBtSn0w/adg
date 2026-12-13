@@ -45,7 +45,7 @@
     },
     "restore": {
       "kind": "compatibility",
-      "reason": "Restore file URL commits and locked subpaths, pin public hosts and require explicit public visibility.",
+      "reason": "Preserve Eve placements, restore file URL commits and locked subpaths, pin public hosts and require explicit public visibility.",
       "removeWhen": "Upstream restores local mirrors and rejects unknown visibility.",
       "tests": [
         "test/skills-add.test.ts",
@@ -55,10 +55,11 @@
     },
     "eve": {
       "kind": "fix",
-      "reason": "Match Eve transformed content only at Eve placements.",
+      "reason": "Record and match Eve transformed content only at Eve placements.",
       "removeWhen": "Eve copies use installed evidence on removal.",
       "tests": [
-        "test/skills-lock-migration.test.ts"
+        "test/skills-lock-migration.test.ts",
+        "test/skills-add.test.ts"
       ],
       "reference": "https://github.com/vercel-labs/skills/blob/v1.10.1/src/commands/remove.ts"
     },
@@ -194,7 +195,7 @@
     },
     "src/commands/add/add.ts": {
       "upstream": "51493c08518e727a133254e24919088c5ebf055dc87eb42e00347a8182f3a386",
-      "local": "85d62058956d0994d1e778dadd1af281c8be64b728ab69554db15f7780f6a235",
+      "local": "f810c7efbbcb7a9a3f3d46712f4fa8033c1ee0becbd11b165b79b8c2cea14b76",
       "patch": "picker"
     },
     "src/commands/add/output.ts": {
@@ -203,7 +204,7 @@
     },
     "src/commands/add/pipeline.ts": {
       "upstream": "b37990f4b60f0d17527500b16a7ac88933478b7149726ee217d2f1dfd5d0f16e",
-      "local": "05cfc0b566328fca891717535fde3ee68e1825278d1753546b99cff159d046ff",
+      "local": "eab2a1a87781546aa39682a9f1db8f8be728c6979383880f9d4f5f5febd6d2e8",
       "patch": "snapshots"
     },
     "src/commands/add/targets.ts": {
@@ -229,7 +230,7 @@
     },
     "src/commands/install.ts": {
       "upstream": "64e12c4fb82b1e5fca4b15915064a26ddd520af0009ae3630fe9e3c9bea2fcbc",
-      "local": "725bc55682a0063082aaea7aa031e3dfd9aa4772ddcb630fe3fe7d3bdb3ba6d9",
+      "local": "0a88eb831ae695029ffe0ff9714b20676ed69e7dfe255dd95db035d0253bcc64",
       "patch": "restore"
     },
     "src/commands/list.ts": {
@@ -270,7 +271,7 @@
     },
     "src/commands/update/update.ts": {
       "upstream": "436368dfdbe950e85b00e47db616f92572db89d830bb460d87f6395e70b5b8f5",
-      "local": "84ca33f8dbbc48931130e29c3d7751905cd75b207a3edc08b223933786e609b8",
+      "local": "e5cacae2572123c55d609d8859ebda3f7e85713050c3bf33f015808cfa204b58",
       "patch": "snapshots"
     },
     "src/commands/use.ts": {

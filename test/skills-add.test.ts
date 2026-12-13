@@ -116,3 +116,47 @@ test("use requires separate OpenClaw consent even with audit bypass", () => {
     rmSync(project, { recursive: true, force: true });
   }
 });
+
+test("Eve restore keeps locked subagents on fetch and relink without adding the root", () => {
+  const project = tmp(), repo = tmp();
+  try {
+    initTestGitRepo(repo);
+    const folder = join(repo, "skills/demo");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "SKILL.md"), "---\nname: demo\ndescription: Fixture\nallowed-tools: Read\n---\n# Demo\n");
+    execFileSync("git", ["-C", repo, "add", "."]);
+    execFileSync("git", ["-C", repo, "commit", "-qm", "test: Eve fixture"]);
+    const run = (...args: string[]) => {
+      const { result } = spawnAdg(["skills", ...args], {
+        cwd: project, isolationRoot: join(project, "sandbox"), timeout: 30000,
+        env: { HOME: project, USERPROFILE: project, DISABLE_TELEMETRY: "1" },
+      });
+      assert.equal(result.status, 0, result.stderr + result.stdout);
+    };
+    const sub = join(project, "agent/subagents/research/skills/demo");
+    mkdirSync(join(project, "agent/subagents/research"), { recursive: true });
+    run("add", pathToFileURL(repo).href, "--agent", "eve", "--subagent", "research", "-y");
+    const lock = join(project, "skills-lock.json");
+    const entry = () => JSON.parse(readFileSync(lock, "utf8")).skills.demo;
+    assert.deepEqual(entry().subagents, ["research"]);
+    assert.ok(existsSync(join(sub, "SKILL.md")));
+    for (const [frozen, fetch] of [[true, true], [false, true], [true, false]]) {
+      rmSync(sub, { recursive: true });
+      if (fetch) {
+        rmSync(join(project, ".agents/skills/demo"), { recursive: true, force: true });
+      }
+      const before = readFileSync(lock);
+      run("install", "--agent", "eve", frozen ? "--frozen-lockfile" : "--no-frozen-lockfile");
+      assert.ok(existsSync(join(sub, "SKILL.md")));
+      assert.ok(!existsSync(join(project, "agent/skills/demo")));
+      assert.deepEqual(entry().subagents, ["research"]);
+      if (frozen) assert.deepEqual(readFileSync(lock), before);
+    }
+    assert.ok(entry().eveHash);
+    run("remove", "demo", "--agent", "eve", "-y");
+    assert.ok(!existsSync(sub));
+  } finally {
+    rmSync(project, { recursive: true, force: true });
+    rmSync(repo, { recursive: true, force: true });
+  }
+});

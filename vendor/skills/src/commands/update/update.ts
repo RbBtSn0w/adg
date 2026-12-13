@@ -58,6 +58,7 @@ import {
   fetchSource,
   fetchSources,
   installedGitHubHash,
+  eveReceipt,
   installFetched,
   installToTargets,
   recordGlobalWellKnownLock,
@@ -2081,6 +2082,8 @@ export async function updateProjectSkills(
               ...skill.entry,
               skillPath,
               computedHash,
+              eveHash: undefined,
+              ...await eveReceipt(results, skill.name, computedHash),
               // Drop a stale commit when the new one cannot be read
               commit,
             });

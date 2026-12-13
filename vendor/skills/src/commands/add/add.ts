@@ -84,6 +84,7 @@ import {
   reportLockWriteFailure,
   resolveSkills,
   sourceSkillHash,
+  eveReceipt,
   sourceSkillName,
   telemetrySkillFiles,
   type DownloadRoot,
@@ -858,6 +859,7 @@ export async function runAdd(args: string[], options: AddOptions = {}): Promise<
                 ...entry,
                 ...lockedSourceName(skill),
                 ...(recordSubagents && { subagents: eveSubagents }),
+                ...await eveReceipt(results, skillDisplayName, computedHash),
                 ...lockedInstallMode,
               },
               cwd
