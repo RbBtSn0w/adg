@@ -5,7 +5,7 @@ import { computeSkillFolderHash } from "../../vendor/skills/src/skills/hash.ts";
 import { sanitizeName } from "../../vendor/skills/src/skills/sanitize.ts";
 import { folderHash } from "../hash.ts";
 import { readLock, UnsupportedPluginLock } from "../lock.ts";
-import { findManifestFile, readManifest } from "../manifest.ts";
+import { ADG_MANIFEST_PATH, LEGACY_MANIFEST_PATH, readManifest } from "../manifest.ts";
 import { effectivePackageFilter } from "../materialize.ts";
 import { PROJECTION_DIRS } from "../package.ts";
 import { installedPluginDir, lockPath, projectPluginsDir, sourceDirSegment } from "../paths.ts";
@@ -58,7 +58,7 @@ export function roots(ctx: Context) {
   const agents = join(global ? base : ctx.cwd, ".agents");
   return {
     plugins: global ? ctx.env.ADG_PLUGINS_HOME || join(agents, "plugins") : projectPluginsDir(ctx.cwd),
-    skills: join(agents, "skills"),
+    skills: join(global ? ctx.home : ctx.cwd, ".agents", "skills"),
     skillLock: global ? join(agents, ".skill-lock.json") : join(ctx.cwd, "skills-lock.json"),
   };
 }
@@ -73,6 +73,12 @@ export function safeSegment(value: string) {
 }
 
 type Entry = { name: string; path: string; version?: string; verify?: () => Promise<boolean> };
+// Existence-only probes hide denial and I/O failures as missing manifests.
+function hasManifest(dir: string) {
+  return [ADG_MANIFEST_PATH, LEGACY_MANIFEST_PATH].some(relative =>
+    statSync(join(dir, relative), { throwIfNoEntry: false })?.isFile());
+}
+
 function plugins(dir: string): Entry[] {
   const entries: Entry[] = [];
   const stat = lstatSync(lockPath(dir), { throwIfNoEntry: false });
@@ -123,10 +129,10 @@ function discover(dir: string, domain: Domain, known: Entry[]): Item[] {
       if (domain === "skills") {
         if (lstatSync(path).isSymbolicLink()) items.push({ name, state: "unknown", reason: "link" });
         else if (lstatSync(join(path, "SKILL.md"), { throwIfNoEntry: false })?.isFile()) items.push({ name, state: "untracked" });
-      } else if (findManifestFile(path)) items.push({ name, state: "untracked" });
+      } else if (hasManifest(path)) items.push({ name, state: "untracked" });
       else for (const nested of children(path)) {
         const candidate = join(path, nested);
-        if (safeSegment(nested) && !paths.has(candidate) && findManifestFile(candidate)) {
+        if (safeSegment(nested) && !paths.has(candidate) && hasManifest(candidate)) {
           items.push({ name: nested, state: "untracked" });
         }
       }
@@ -168,7 +174,7 @@ export async function query(ctx: Context, request: Request) {
           reason = "link";
         } else if (!stat.isDirectory() || (domain === "skills"
           ? !lstatSync(join(row.path, "SKILL.md"), { throwIfNoEntry: false })?.isFile()
-          : !findManifestFile(row.path))) {
+          : !hasManifest(row.path))) {
           state = "missing";
           reason = "incomplete";
         }

@@ -144,3 +144,38 @@ test("discovery retains readable siblings on a per-entry error", async t => {
     chmodSync(join(dir, "beta"), 0o700);
   }
 });
+
+test("global discovery reads XDG receipts against Home payloads", async () => {
+  const ctx = context();
+  ctx.scope = "global";
+  ctx.env = { XDG_STATE_HOME: ctx.cwd };
+  mkdirSync(join(ctx.cwd, ".agents"));
+  writeFileSync(join(ctx.cwd, ".agents/.skill-lock.json"), '{"version":3,"skills":{"alpha":{}}}');
+  for (const name of ["alpha", "beta"]) {
+    const path = join(ctx.home, ".agents/skills", name);
+    mkdirSync(path, { recursive: true });
+    writeFileSync(join(path, "SKILL.md"), "fixture");
+  }
+  const data = await query(ctx, { domain: "skills", operation: "discover" });
+  assert.deepEqual(data.items, [{ name: "alpha", state: "present" }, { name: "beta", state: "untracked" }]);
+});
+
+test("plugin list distinguishes inaccessible manifests from absence", async t => {
+  if (process.platform === "win32" || process.getuid?.() === 0) return t.skip("requires Unix permission enforcement");
+  const { chmodSync } = await import("node:fs");
+  const ctx = context();
+  const dir = join(ctx.cwd, ".agents/plugins");
+  const plugin = join(dir, "alpha");
+  mkdirSync(join(plugin, ".agents"), { recursive: true });
+  writeFileSync(join(plugin, ".agents/.plugin.json"), "{}");
+  const row = { origin: { type: "local", path: "/fixture" }, version: "1.0.0" };
+  writeFileSync(join(dir, ".plugin-lock.json"), JSON.stringify({ version: 6, plugins: { alpha: row } }));
+  chmodSync(plugin, 0);
+  try {
+    const data = await query(ctx, { domain: "plugins", operation: "list" });
+    assert.equal(data.status, "failure");
+    assert.equal(data.items[0]?.reason, "unreadable");
+  } finally {
+    chmodSync(plugin, 0o700);
+  }
+});
