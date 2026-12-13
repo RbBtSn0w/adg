@@ -156,7 +156,8 @@ export async function withFileLock<T>(
   busy: (params: { path: string; cause?: unknown }) => Error,
   fn: () => Promise<T>
 ): Promise<T> {
-  const mutexPath = `${resolve(path)}.lock`;
+  const target = await realpath(path).catch(() => resolve(path));
+  const mutexPath = `${target}.lock`;
   const deadline = Date.now() + LOCK_ACQUIRE_TIMEOUT_MS;
 
   while (true) {

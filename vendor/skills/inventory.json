@@ -34,7 +34,7 @@
     },
     "snapshots": {
       "kind": "fix",
-      "reason": "Preserve well-known placement, audit discoveries, count installation failures, use installed checkout evidence, isolate remote root files, preserve transient progress and count failed sources.",
+      "reason": "Verify frozen well-known bytes before installation, preserve well-known placement, audit discoveries, count installation failures, use installed checkout evidence, isolate remote root files, preserve transient progress and count failed sources.",
       "removeWhen": "Receipts, root file boundaries and progress match in add and update.",
       "tests": [
         "test/skills-folder-hash.test.ts",
@@ -65,7 +65,7 @@
     },
     "migration": {
       "kind": "storage",
-      "reason": "Respect live lock owners, serialize writable migration with additions and reject array maps.",
+      "reason": "Serialize shared lock destinations, respect live lock owners, serialize writable migration with additions and reject array maps.",
       "removeWhen": "Concurrent migration preserves new entries and invalid shapes fail.",
       "tests": [
         "test/skills-lock-migration.test.ts"
@@ -204,7 +204,7 @@
     },
     "src/commands/add/pipeline.ts": {
       "upstream": "b37990f4b60f0d17527500b16a7ac88933478b7149726ee217d2f1dfd5d0f16e",
-      "local": "3e000ad33773e59a9af604752e67229462521c7b8f08f482e49732284b8ee42c",
+      "local": "605fb69a9d4b37f112b103cd42da5489342ca875ab81f8fe4dd645d484109893",
       "patch": "snapshots"
     },
     "src/commands/add/targets.ts": {
@@ -290,7 +290,7 @@
     },
     "src/lock/file.ts": {
       "upstream": "227cffa20ff78423f168402f667c591415e320c6dd9d4e46d95ad37c652cf4ec",
-      "local": "ae2b74d3b6ea63cac40776b72bc15bfcbd9de3e478adaa4b9cb59131ef862fa6",
+      "local": "7d01baeece15653fca00c4a7f0c12f8200fc56b4f2ae80febe820266d100081a",
       "patch": "migration"
     },
     "src/lock/global.ts": {

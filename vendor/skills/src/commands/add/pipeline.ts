@@ -885,10 +885,9 @@ export async function installFromSource(
     select: async (skills) => {
       const selected = options.select ? await options.select(skills) : skills;
       if (!frozenLock) return selected;
-      // Refuse changed content before writing it; well-known skills can only be hashed once installed
+      // Refuse changed content before writing it.
       const changes: string[] = [];
       for (const skill of selected) {
-        if (isWellKnownSourceSkill(skill)) continue;
         const hash = await sourceSkillHash(skill);
         const reason = lockChangeReason(frozenLock, skill.name, { computedHash: hash });
         if (reason) changes.push(reason);
@@ -1118,6 +1117,11 @@ export async function trackSourceInstall(
  * installed copy verifies against the lock.
  */
 export async function sourceSkillHash(skill: Skill): Promise<string> {
+  if (isWellKnownSourceSkill(skill)) {
+    return hashSkillFiles([...skill.wellKnown.files]
+      .filter(([path]) => !isExcludedPath(path))
+      .map(([path, content]) => ({ path, content: Buffer.from(content) })));
+  }
   if (!('snapshotHash' in skill) && (await isCloneRootSkill(skill))) {
     const content = await readFile(join(skill.path, 'SKILL.md'), 'utf8');
     return hashSkillFiles([

@@ -131,3 +131,52 @@ test("Eve removal recognizes transformed copies but preserves edits", async () =
     }
   }
 });
+
+test("shared Skills receipts use the destination mutex", async () => {
+  const { withFileLock } = await import("../vendor/skills/src/lock/file.ts");
+  const { existsSync } = await import("node:fs");
+  const root = tmp();
+  try {
+    const target = join(root, "shared.json");
+    writeFileSync(target, "{}");
+    const link = join(root, "skills-lock.json");
+    symlinkSync(target, link, "file");
+    await withFileLock(link, () => Error("busy"), async () => {
+      assert.ok(existsSync(target + ".lock"));
+      assert.equal(existsSync(link + ".lock"), false);
+    });
+    assert.equal(existsSync(target + ".lock"), false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("frozen well-known refresh rejects changed files before touching the live copy", async () => {
+  const { installFromSource, sourceSkillHash } = await import("../vendor/skills/src/commands/add/pipeline.ts");
+  const { parseSource } = await import("../vendor/skills/src/sources/parser.ts");
+  const root = tmp();
+  const before = process.cwd();
+  try {
+    process.chdir(root);
+    const path = join(root, ".agents/skills/demo");
+    mkdirSync(path, { recursive: true });
+    writeFileSync(join(path, "SKILL.md"), "original");
+    const computedHash = await computeSkillFolderHash(path);
+    const files = new Map([["SKILL.md", "original"]]);
+    const skill = { name: "demo", description: "fixture", path: "", rawContent: "original",
+      wellKnown: { installName: "demo", files } };
+    assert.equal(await sourceSkillHash(skill), computedHash);
+    files.set("SKILL.md", "changed");
+    const outcome = await installFromSource({
+      parsed: parseSource("https://skills.example.com"),
+      resolved: { skills: [skill], tempDir: null, blobResult: null },
+    }, { agents: ["codex"], skills: ["demo"], frozenLock: { version: 2, skills: {
+      demo: { source: "skills.example.com", sourceType: "well-known", computedHash },
+    } } });
+    assert.match(outcome.error ?? "", /changed/);
+    assert.equal(readFileSync(join(path, "SKILL.md"), "utf8"), "original");
+  } finally {
+    process.chdir(before);
+    rmSync(root, { recursive: true, force: true });
+  }
+});
