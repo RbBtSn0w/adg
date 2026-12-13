@@ -224,7 +224,17 @@ export async function applyRecovery(ctx: Context, request: RecoveryRequest, appr
         try {
           const copy = plugin ? join(staging, "source") : payload;
           const expected = fingerprint(request.source, !plugin);
-          cpSync(request.source, copy, { recursive: true, verbatimSymlinks: true });
+          cpSync(request.source, copy, {
+            recursive: true,
+            verbatimSymlinks: true,
+            // Recheck entry types during traversal. Filtered cp also restores each
+            // directory mode after its children, unlike some native recursive copies.
+            filter(path) {
+              const stat = lstatSync(path);
+              if (!stat.isDirectory() && !stat.isFile()) throw Error("Unexpected backup entry");
+              return true;
+            },
+          });
           if (fingerprint(copy, !plugin) !== expected) return finish("stale");
           if (plugin) {
             const manifest = readManifest(copy);
