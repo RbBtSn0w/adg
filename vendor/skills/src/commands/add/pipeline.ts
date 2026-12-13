@@ -1118,7 +1118,7 @@ export async function trackSourceInstall(
  */
 export async function sourceSkillHash(skill: Skill): Promise<string> {
   if (isWellKnownSourceSkill(skill)) {
-    return hashSkillFiles([...skill.wellKnown.files]
+    return hashInstalledFiles(skill, [...skill.wellKnown.files]
       .filter(([path]) => !isExcludedPath(path))
       .map(([path, content]) => ({ path, content: Buffer.from(content) })));
   }
@@ -1141,9 +1141,13 @@ export async function sourceSkillHash(skill: Skill): Promise<string> {
         .filter((file) => !isExcludedPath(file.path))
         .map((file) => ({ path: file.path, content: file.contents }))
     : await collectSkillFolderFiles(skill.path);
+  return hashInstalledFiles(skill, files);
+}
+
+function hashInstalledFiles(skill: Skill, files: HashedFile[]): string {
   return hashSkillFiles(
     files.map((file) =>
-      file.path === 'SKILL.md'
+      skill.renamedFrom && file.path === 'SKILL.md'
         ? { ...file, content: setFrontmatterName(file.content.toString(), skill.name) }
         : file
     )

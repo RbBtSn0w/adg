@@ -180,3 +180,21 @@ test("frozen well-known refresh rejects changed files before touching the live c
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("frozen well-known hashes use the installed alias without rewriting supporting files", async () => {
+  const { renameSkill, sourceSkillHash } = await import("../vendor/skills/src/commands/add/pipeline.ts");
+  const root = tmp();
+  try {
+    const rawContent = "---\nname: demo\ndescription: test\n---\nBody";
+    const bytes = Buffer.from(rawContent);
+    const files = new Map([["SKILL.md", bytes], ["guide.md", bytes]]);
+    const skill = { name: "demo", description: "test", path: "", rawContent,
+      wellKnown: { installName: "demo", files } };
+    writeFileSync(join(root, "SKILL.md"), rawContent.replace("demo", "alias"));
+    writeFileSync(join(root, "guide.md"), bytes);
+    assert.equal(await sourceSkillHash(renameSkill(skill, "alias")), await computeSkillFolderHash(root));
+    assert.equal(files.get("SKILL.md")?.toString(), rawContent);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
