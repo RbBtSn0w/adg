@@ -63,3 +63,41 @@ test("remote root skills retain the single-file boundary and skip unchanged upda
     rmSync(source, { recursive: true, force: true });
   }
 });
+
+test("frozen restore replays the locked Git revision and keeps lock bytes unchanged", () => {
+  const project = tmp();
+  const repo = tmp();
+  try {
+    initTestGitRepo(repo);
+    const folder = join(repo, "skills", "pinned");
+    mkdirSync(folder, { recursive: true });
+    const publishFixture = (body: string) => {
+      writeFileSync(join(folder, "SKILL.md"), `---\nname: pinned\ndescription: Fixture\n---\n${body}\n`);
+      execFileSync("git", ["-C", repo, "add", "."]);
+      execFileSync("git", ["-C", repo, "commit", "-qm", "test: change fixture"]);
+    };
+    const run = (...args: string[]) => spawnAdg(["skills", ...args], {
+      cwd: project, isolationRoot: join(project, "isolation"),
+      env: { DISABLE_TELEMETRY: "1" }, timeout: 30000,
+    }).result;
+    publishFixture("first");
+    const added = run("add", pathToFileURL(repo).href, "--quiet", "-y", "-a", "codex");
+    assert.equal(added.status, 0, added.stderr);
+    assert.equal(added.stdout.trim(), "");
+    assert.equal(added.stderr.trim(), "");
+    const file = join(project, "skills-lock.json");
+    const lock = readFileSync(file, "utf8");
+    assert.equal(JSON.parse(lock).skills.pinned.commit,
+      execFileSync("git", ["-C", repo, "rev-parse", "HEAD"], { encoding: "utf8" }).trim());
+    publishFixture("second");
+    const installed = join(project, ".agents", "skills", "pinned");
+    rmSync(installed, { recursive: true });
+    const restored = run("install", "--frozen-lockfile", "-a", "codex");
+    assert.equal(restored.status, 0, restored.stdout + restored.stderr);
+    assert.match(readFileSync(join(installed, "SKILL.md"), "utf8"), /first/);
+    assert.equal(readFileSync(file, "utf8"), lock);
+  } finally {
+    rmSync(project, { recursive: true, force: true });
+    rmSync(repo, { recursive: true, force: true });
+  }
+});

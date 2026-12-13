@@ -438,14 +438,18 @@ of [vercel-labs/skills](https://github.com/vercel-labs/skills) under
 [vendor/skills/](vendor/skills/) — `adg skills` forwards all args to it. Run
 `adg skills --help` for its full usage.
 
-The vendored baseline is v1.7.4. `add --json` emits a single machine-readable
-result; Git sources accept a full commit SHA as a ref. `experimental_sync`
-(alias `sync`) reads dependency and workspace skills, links them to installed
-packages by default, and cleans up skills it owns when their dependency stops
-shipping them. Use `--dry-run` to preview, `--copy` for copies, `--no-cleanup`
-to retain old skills, or `--no-remote` to skip Git sources from package `skills`
-fields. Existing ADG path, authentication, and telemetry patches are tracked in
-[the vendoring history](vendor/skills/PROVENANCE.md).
+The vendored baseline is **v1.10.1**. Run `adg skills install` without a
+source to restore the project lock. Use `install --dry-run` for a preview.
+Both `install` and `sync` default to frozen lockfiles in CI. A writable
+restore can migrate a v1 project lock to v2. Review the diff before sharing it.
+
+`adg skills sync` reads dependency and workspace skills. Use `--dry-run` to
+preview, `--copy` for copies, `--no-cleanup` to retain old skills, or
+`--no-remote` to skip Git sources in package fields. The experimental command
+names remain aliases. Use `check --project` to inspect drift, `update --source`
+to narrow the scope, and opt into `--discover` or `--prune` explicitly.
+See [compatibility and architecture](docs/skills-evolution.md) and
+[vendoring history](vendor/skills/PROVENANCE.md).
 
 > **License.** Upstream `skills` is **MIT** (declared in its README and
 > `package.json`). The vendored copy retains a reconstructed

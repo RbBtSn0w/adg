@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 
-import { gitTreeShaForFolder } from "../vendor/skills/src/git-tree.ts";
+import { getGitTreeHash } from "../vendor/skills/src/sources/git.ts";
 
 /**
  * Guards the plan-A fix (see vendor/skills/PROVENANCE.md, docs/agents-spec.md): when a
@@ -32,14 +32,14 @@ function makeRepo(): string {
   return repo;
 }
 
-test("gitTreeShaForFolder matches the GitHub tree-API folder SHA (`git ls-tree`)", async () => {
+test("getGitTreeHash matches the GitHub tree-API folder SHA (`git ls-tree`)", async () => {
   const repo = makeRepo();
   try {
     // `git ls-tree HEAD skill-x` → "<mode> tree <sha>\tskill-x" — the <sha> here
     // is exactly what GitHub's Trees API reports for that folder entry.
     const lsLine = git(repo, ["ls-tree", "HEAD", "skill-x"]);
     const expected = lsLine.split(/\s+/)[2];
-    const actual = await gitTreeShaForFolder(repo, "skill-x");
+    const actual = await getGitTreeHash(repo, "skill-x/SKILL.md");
     assert.match(actual ?? "", /^[0-9a-f]{40}$/);
     assert.equal(actual, expected, "clone-fallback hash must equal the tree-API folder SHA");
   } finally {
@@ -47,21 +47,21 @@ test("gitTreeShaForFolder matches the GitHub tree-API folder SHA (`git ls-tree`)
   }
 });
 
-test("gitTreeShaForFolder('') returns the repo root tree SHA", async () => {
+test("getGitTreeHash('') returns the repo root tree SHA", async () => {
   const repo = makeRepo();
   try {
     const expected = git(repo, ["rev-parse", "HEAD^{tree}"]);
-    const actual = await gitTreeShaForFolder(repo, "");
+    const actual = await getGitTreeHash(repo, "SKILL.md");
     assert.equal(actual, expected);
   } finally {
     rmSync(repo, { recursive: true, force: true });
   }
 });
 
-test("gitTreeShaForFolder returns null for a missing folder", async () => {
+test("getGitTreeHash returns null for a missing folder", async () => {
   const repo = makeRepo();
   try {
-    assert.equal(await gitTreeShaForFolder(repo, "does-not-exist"), null);
+    assert.equal(await getGitTreeHash(repo, "does-not-exist/SKILL.md"), null);
   } finally {
     rmSync(repo, { recursive: true, force: true });
   }

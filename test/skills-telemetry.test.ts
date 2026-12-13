@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { trace } from "@opentelemetry/api";
+import { SpanKind, trace } from "@opentelemetry/api";
 import { BasicTracerProvider, InMemorySpanExporter, SimpleSpanProcessor } from "@opentelemetry/sdk-trace-base";
-import { fetchAuditData, track } from "../vendor/skills/src/telemetry.ts";
+import { fetchAuditData } from "../vendor/skills/src/security/audit.ts";
+import { track } from "../vendor/skills/src/utils/telemetry.ts";
 
 test("skills event opt-outs do not disable the independent security audit request", async () => {
   const originalFetch = globalThis.fetch;
@@ -70,6 +71,29 @@ test("skills events reuse the shared provider and omit raw source and query fiel
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
+    trace.disable();
+    await provider.shutdown();
+  }
+});
+
+test("skills subprocess failures retain exit status and omit private command details", async () => {
+  const { observeCommand } = await import("../vendor/skills/src/utils/process.ts");
+  const exporter = new InMemorySpanExporter();
+  const provider = new BasicTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] });
+  trace.setGlobalTracerProvider(provider);
+  try {
+    await assert.rejects(observeCommand("gh", async (started) => {
+      started(42);
+      throw Object.assign(new Error("private-owner/private-repo"), { code: 7 });
+    }));
+    const [span] = exporter.getFinishedSpans();
+    assert.equal(span?.name, "gh");
+    assert.equal(span?.kind, SpanKind.CLIENT);
+    assert.equal(span?.attributes["process.pid"], 42);
+    assert.equal(span?.attributes["process.exit.code"], 7);
+    assert.equal(span?.attributes["error.type"], "EXIT_CODE_7");
+    assert.doesNotMatch(JSON.stringify(span?.attributes), /private-|command_args|executable.path/);
+  } finally {
     trace.disable();
     await provider.shutdown();
   }

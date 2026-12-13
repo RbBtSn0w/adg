@@ -115,7 +115,7 @@ function runSkills(verb: string | undefined, rest: string[]): CommandOutcome {
   // The skills domain runs in a second Node process, so there is a cold-start
   // gap (~2s) before the child prints anything. Claim the screen first; `--help`
   // and the bare domain are excluded since they print immediately anyway.
-  if (verb && !args.some((a) => a === "--help" || a === "-h")) {
+  if (verb && !args.some((a) => ["--help", "-h", "--quiet", "-q", "--json"].includes(a))) {
     process.stderr.write(`${ui.title(`adg skills ${verb}`)}\n`);
   }
   const r = runSubprocessSync(process.execPath, childArgs, {
@@ -124,7 +124,7 @@ function runSkills(verb: string | undefined, rest: string[]): CommandOutcome {
       ...process.env,
       ...envCarrier,
     },
-  });
+  }, { captureArgs: false });
   const exitCode = r.status ?? 1;
   return exitCode === 0
     ? commandOutcome("success")
@@ -239,7 +239,7 @@ async function main(argv: string[]): Promise<number | void> {
     try {
       span.setAttribute("process.executable.name", "adg");
       span.setAttribute("process.pid", process.pid);
-      span.setAttribute("process.command_args", sanitizeArgs(["adg", ...argv]));
+      if (domain !== "skills") span.setAttribute("process.command_args", sanitizeArgs(["adg", ...argv]));
       span.setAttribute("adg.command.is_operation", telemetryCountsAsOperation(argv));
       const scope = rest.includes("--global") && rest.includes("--project")
         ? "both"
@@ -261,7 +261,7 @@ async function main(argv: string[]): Promise<number | void> {
       // socket so it cannot delay process exit).
       const currentVersion = getVersion();
       span.setAttribute("cli.version", currentVersion);
-      if (domain !== "update") {
+      if (domain !== "update" && !(domain === "skills" && rest.some(arg => ["-q", "--quiet", "--json"].includes(arg)))) {
         const latestVersion = checkForUpdate(currentVersion);
         if (latestVersion) process.stderr.write(formatUpdateNotice(currentVersion, latestVersion));
       }

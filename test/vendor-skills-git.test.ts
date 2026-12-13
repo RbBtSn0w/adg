@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 
-import { cleanupTempDir, cloneRepo } from "../vendor/skills/src/git.ts";
+import { cleanupTempDir, cloneRepo } from "../vendor/skills/src/sources/git.ts";
 
 test("cloneRepo installs the requested commit while ignoring inherited Git hooks", async () => {
   const sourceDir = await mkdtemp(join(tmpdir(), "adg-git-pinned-"));

@@ -1,23 +1,20 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { fetchRepoTree, resetRepoTreeAuthState } from "../vendor/skills/src/blob.ts";
+import { fetchRepoTree, resetRepoTreeAuthState } from "../vendor/skills/src/sources/blob.ts";
 
-/**
- * Guards the ADG patch that lets `adg skills update` reach PRIVATE GitHub repos
- * (see vendor/skills/PROVENANCE.md → Local patches, docs/agents-spec.md). GitHub returns
- * 404 to anonymous tree requests for private repos; upstream only retried with a
- * token on a rate-limit 403, so private sources never authenticated. These tests
- * pin the corrected behavior by stubbing global fetch.
- */
-
+// Try anonymous refs before falling back to credentials. ADG also retries
+// a permission-denied 403, in addition to upstream's 401, 404 and rate limit.
 type FetchStub = (url: string, init: { headers: Record<string, string> }) => Promise<unknown>;
 
 function withFetch(stub: FetchStub, fn: () => Promise<void>): Promise<void> {
   const real = globalThis.fetch;
+  const path = process.env.PATH;
+  process.env.PATH = "";
   (globalThis as { fetch: unknown }).fetch = stub as unknown;
   resetRepoTreeAuthState();
   return fn().finally(() => {
+    process.env.PATH = path;
     (globalThis as { fetch: unknown }).fetch = real;
     resetRepoTreeAuthState();
   });

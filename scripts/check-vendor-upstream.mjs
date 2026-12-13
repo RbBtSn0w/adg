@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, symlinkSync } from "node:fs";
+import { realpathSync, cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -14,7 +14,7 @@ if (!commit) {
 }
 
 function run(command, args, cwd, timeout = 300_000, retries = 0) {
-  const env = { ...process.env, CI: "", DISABLE_TELEMETRY: "1" };
+  const env = { ...process.env, TMPDIR: realpathSync(tmpdir()), OTEL_SDK_DISABLED: "true", CI: "", DISABLE_TELEMETRY: "1" };
   delete env.CODEX_CI;
   delete env.CODEX_THREAD_ID;
 
@@ -61,7 +61,7 @@ try {
   cpSync(join(root, "src", "telemetry.ts"), join(scratch, "src", "telemetry.ts"));
   cpSync(join(root, "package.json"), join(scratch, "package.json"));
 
-  const pnpm = ["--yes", "pnpm@10.17.1"];
+  const pnpm = ["--yes", "pnpm@12.18.0"];
   run("npx", [...pnpm, "install", "--frozen-lockfile"], checkout, 300_000, 2);
   const otelDependencies = Object.entries(rootPackage.dependencies)
     .filter(([name]) => name.startsWith("@opentelemetry/"))
@@ -82,48 +82,82 @@ try {
     if (actual !== count) throw new Error(`vendor-upstream: ${file} fixture drift (expected ${count}, got ${actual})`);
     writeFileSync(path, source.replaceAll(from, to));
   }
-  for (const [file, count] of [["src/add.test.ts", 1], ["src/list.test.ts", 1], ["src/remove.test.ts", 2]]) {
-    adaptTest(file, "'.local', 'state', 'skills'", "'.local', 'state', '.agents'", count);
+  let paths = 0;
+  for (const dir of ['src', 'tests']) {
+    for (const file of readdirSync(join(checkout, dir), { recursive: true })) {
+      if (!file.endsWith('.test.ts')) continue;
+      const path = join(checkout, dir, file);
+      const original = readFileSync(path, 'utf8');
+      const adapted = original.replace(/(state'|XDG_STATE_HOME!), 'skills(?=\/\.skill-lock.json'|')/g, (_, prefix) => {
+        paths++;
+        return prefix + ", '.agents";
+      });
+      if (original !== adapted) writeFileSync(path, adapted);
+    }
   }
-  adaptTest("src/cli.test.ts", "expect(output).not.toContain('OpenClaw community skills')", "expect(output).toContain('OpenClaw community skills')");
-  adaptTest("src/use.test.ts", "Invalid agents: not-an-agent", "Unsupported agents for skills use --agent: not-an-agent");
-  // ADG consumes one value per --agent, preserving a following source token.
-  // Multiple agents are expressed with repeated flags and must still fail.
-  adaptTest("src/use.test.ts", "const multiple = parseUseOptions(['source', '--agent', 'claude-code', 'codex']);", "const multiple = parseUseOptions(['source', '--agent', 'claude-code', '--agent', 'codex']);");
-  adaptTest("src/git.test.ts", "default: simpleGitMock,", "simpleGit: simpleGitMock,");
-  // Real execFile carries a custom promisifier that returns { stdout, stderr }.
-  // Its upstream vi.fn mock omits that API, which ADG's wrapper uses.
-  adaptTest("src/git.test.ts", "const execFileMock = vi.hoisted(() => vi.fn());", `const execFileMock = vi.hoisted(() => {
-    const fn = vi.fn();
-    Object.defineProperty(fn, Symbol.for('nodejs.util.promisify.custom'), {
-      value: (...args: unknown[]) => new Promise((resolve, reject) => {
-        fn(...args, (error: unknown, stdout: string, stderr: string) =>
-          error ? reject(error) : resolve({ stdout, stderr }));
-      }),
-    });
-    return fn;
-  });`);
+  if (paths !== 29) throw new Error(`Unexpected XDG lock fixture count: ${paths}`);
+  adaptTest("src/commands/use.test.ts", "const multiple = parseUseOptions(['source', '--agent', 'claude-code', 'codex']);", "const multiple = parseUseOptions(['source', '--agent', 'claude-code', '--agent', 'codex']);");
 
-  // Only the upstream bundler artifact is inapplicable: ADG builds and installs
-  // its own artifact in check:package-smoke. All other files run in full.
-  const excludedFiles = ["tests/dist.test.ts"];
-  // Every name is exact (suite + assertion). See PROVENANCE.md for replacement
-  // root coverage. Do not widen these into suite or file exclusions.
-  const excludedTestNames = [
-    "git clone fallbacks allows the hard-coded LFS filter overrides required for clone",
-    "getGitHubToken does not extract credentials from external tools",
-    "fetchRepoTree lazy auth fallback does not invoke the token resolver on a non-rate-limit 403",
-    "Pi agent support accepts pi as a valid --agent for skills use",
-    "private repository installs installs from another Git host and preserves opted-in non-GitHub telemetry",
-    "root-level disk install (issue #1603) installs the full directory (scripts/ + references/) for a root-level SKILL.md repo",
-    "root-level lock hash covers the whole directory (issue #1603) changing a supporting file (scripts/) changes the computed lock hash",
-    "direct telemetry endpoints sends event and audit requests directly to skills.sh with their query data",
-    "direct telemetry endpoints honors DO_NOT_TRACK for both endpoints",
-    "direct telemetry endpoints honors DISABLE_TELEMETRY for both endpoints",
-  ];
-  const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const testNamePattern = `^(?!(?:${excludedTestNames.map(escapeRegex).join("|")})$)`;
-  run("npx", [...pnpm, "exec", "vitest", "run", "--testTimeout=15000", "--testNamePattern", testNamePattern, ...excludedFiles.flatMap((file) => ["--exclude", file])], checkout);
+  adaptTest('src/lock/global.test.ts', "join(stateDir, 'skills')", "join(stateDir, '.agents')", 3);
+  adaptTest('tests/xdg-config-paths.test.ts', "join(xdgStateHome, 'skills'", "join(xdgStateHome, '.agents'");
+  // Preserve local HTTPS/SSH mirrors in the disposable test home. Production
+  // strips inherited Git config, so CLI fixtures must use ordinary gitconfig.
+  adaptTest('src/utils/test-utils.ts', "import { execFile, spawnSync }",
+    "import { mkdirSync } from 'fs';\nimport { execFileSync } from 'child_process';\nimport { execFile, spawnSync }");
+  adaptTest('src/utils/test-utils.ts', '  const home = overrides?.HOME || overrides?.USERPROFILE || temporaryHome;', `
+  const home = overrides?.HOME || overrides?.USERPROFILE || temporaryHome;
+  if (overrides?.GIT_CONFIG_KEY_0?.endsWith('.insteadOf')) {
+    mkdirSync(home, { recursive: true });
+    const config = join(home, '.gitconfig');
+    for (let i = 0; i < Number(overrides.GIT_CONFIG_COUNT); i++) {
+      const key = overrides['GIT_CONFIG_KEY_' + i];
+      if (!/^url\\.file:\\/\\/.*\\.insteadOf$/.test(key)) throw new Error('Unexpected test mirror');
+      execFileSync('git', ['config', '--file', config, '--add', key, overrides['GIT_CONFIG_VALUE_' + i]]);
+    }
+  }`);
+  // Check ADG's stricter inherited-environment policy alongside the LFS flags.
+  const gitTest = 'src/sources/git.test.ts';
+  for (const key of ['AskPass', 'ConfigEnvCount', 'ConfigPaths', 'CredentialHelper',
+    'Editor', 'GitProxy', 'Pager', 'ProtocolOverride', 'UrlRewrite']) {
+    adaptTest(gitTest, `          allowUnsafe${key}: true,\n`, '');
+  }
+  for (const key of ['EDITOR', 'GIT_ASKPASS', 'PAGER']) {
+    adaptTest(gitTest, `          '${key}',\n`, '');
+    adaptTest(gitTest, `        ${key}: 'skills-test-${key.replace('GIT_', '').toLowerCase()}',\n`, '');
+  }
+  adaptTest(gitTest, '    expect(client.env).toHaveBeenCalledWith(\n      expect.objectContaining({\n        GIT_TERMINAL_PROMPT:',
+    "    for (const key of ['EDITOR', 'GIT_ASKPASS', 'PAGER']) expect(client.env.mock.calls[0][0]).not.toHaveProperty(key);\n    expect(client.env).toHaveBeenCalledWith(\n      expect.objectContaining({\n        GIT_TERMINAL_PROMPT:");
+  adaptTest('tests/pi-agent.test.ts', 'expect(result.errors).toEqual([]);',
+    "expect(result.errors.map(e => e.code)).toEqual(['SKILLS_USE_AGENT_UNSUPPORTED']);");
+  const privacy = 'tests/private-repo-add-security.test.ts';
+  adaptTest(privacy, "url.startsWith('https://www.skills.sh/tele/t?'))).toBe(true)", "url.startsWith('https://www.skills.sh/tele/t?'))).toBe(false)");
+  adaptTest(privacy, `    const [sent] = telemetryRequests();
+    expect(sent).toContain('installUrl=https%3A%2F%2Fskills.example.com%2F');
+    expect(sent).not.toContain('token');`, '    expect(telemetryRequests()).toEqual([]);');
+  adaptTest('tests/rename-telemetry.test.ts', "    expect(fetchAuditData).not.toHaveBeenCalled();\n  });\n\n  it('includes enriched",
+    "    expect(fetchAuditData).toHaveBeenCalledWith('owner/repo', ['alpha']);\n  });\n\n  it('includes enriched");
+  adaptTest('tests/flagged-audits.test.ts', '    expect(lookupGitHubRepo).not.toHaveBeenCalled();\n    expect(fetchMock).not.toHaveBeenCalled();',
+    '    expect(lookupGitHubRepo).toHaveBeenCalledTimes(2);\n    expect(fetchMock).toHaveBeenCalledTimes(2);');
+  // macOS canonical temp paths start with /private, which collides with
+  // the original fixture's sentinel. Keep checking both content and output.
+  adaptTest('tests/update-lock-only-walk.test.ts', 'private', 'host-secret-fixture', 8);
+  const endpoints = 'tests/telemetry-endpoints.test.ts';
+  adaptTest(endpoints, `    const event = new URL(fetchMock.mock.calls[0]![0]);
+    const audit = new URL(fetchMock.mock.calls[1]![0]);
+    expect(event.origin + event.pathname).toBe('https://www.skills.sh/tele/t');
+    expect(event.searchParams.get('event')).toBe('install');
+    expect(event.searchParams.get('source')).toBe('mattpocock/skills');
+    expect(event.searchParams.get('skills')).toBe('ask-matt');`,
+    `    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const audit = new URL(fetchMock.mock.calls[0]![0]);`);
+  adaptTest(endpoints, "['ask-matt'])).toBeNull();\n    expect(fetchMock).not.toHaveBeenCalled();",
+    "['ask-matt'])).toEqual({});\n    expect(fetchMock).toHaveBeenCalledTimes(1);");
+  adaptTest(endpoints, 'expect(fetchMock).toHaveBeenCalledTimes(2);', 'expect(fetchMock).toHaveBeenCalledTimes(1);');
+  // There is no HTTP event to abort. The ADG permission-denied retry and
+  // telemetry behavior are covered by skills-private-repo and skills-telemetry.
+  const pattern = '^(?!.*(?:does not invoke the token resolver on a non-rate-limit 403|passes an AbortSignal to fetch and aborts in-flight requests on timeout)$)';
+  run("npx", [...pnpm, "exec", "vitest", "run", "--testTimeout=15000", "--testNamePattern", pattern,
+    "--exclude", "tests/dist.test.ts"], checkout);
   console.log(`vendor-upstream: local vendored source passed upstream tests at ${commit.slice(0, 12)}. OK`);
 } finally {
   rmSync(scratch, { recursive: true, force: true });

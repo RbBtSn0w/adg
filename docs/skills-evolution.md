@@ -1,0 +1,178 @@
+# Skills integration and ADG architecture decisions
+
+## What changed on 2026-12-13
+
+ADG tracks the upstream [v1.10.1 release](https://github.com/vercel-labs/skills/releases/tag/v1.10.1)
+at `71e158f`. The [range from v1.7.4](https://github.com/vercel-labs/skills/compare/v1.7.4...v1.10.1)
+contains 170 commits. The upstream [main snapshot](https://github.com/vercel-labs/skills/compare/v1.10.1...d6a9216cb6f70efaec9906aa923dd4a3d4b1f5a3)
+contains 44 more. We took one narrow fix from that range,
+[invalid root manifest handling](https://github.com/vercel-labs/skills/pull/3041).
+An unreadable, malformed, non-object or out-of-project root package.json now
+stops sync before cleanup. A missing manifest retains upstream semantics.
+The error omits the JSON payload. Other main-only features below remain proposals.
+
+| User action | Behavior and compatibility |
+| --- | --- |
+| Add | Glob selectors, local aliases with `--rename`, quiet mode and JSON. A bare domain can trigger HTTPS discovery. Use an explicit relative path for local sources. Grouped selection keeps installed hints. |
+| Restore | `install` without a source uses recorded commits when available. A branch may move independently. Failed entries survive and other groups can finish. A successful command does not imply every legacy or download entry has a Git pin. |
+| Sync | Workspace and dependency inputs, frozen mode, stale-entry confirmation and ownership checks. Preview with `--dry-run`; `--no-cleanup` preserves stale entries. Explicit yes can authorize cleanup. |
+| List and check | Compare actual targets with lock entries. Missing, untracked and modified have different meanings. Check can exit 1 for drift as well as failures. Automation must retain diagnostics. |
+| Update | `--source` filters the tracked source. Discovery and verified removal are opt-in flags. Interactive deletion prompts can still appear. Unknown update flags fail. Install and update now share a pipeline. |
+| Audit | Public GitHub sources can be queried by upstream name. Unknown and private visibility stay out of audit requests. ADG event opt-out leaves safety checks active. Flagged updates prompt in interactive mode. In v1.10.1 a noninteractive or yes run can proceed after a warning. Audit is advisory and cannot grant plugin execution rights. |
+
+### Migration and recovery
+
+1. Save the current lock and any edited skill directories independently. Record
+   the ADG version and whether each target is a copy or link. Source upgrade
+   alone writes no user lock.
+2. Run `adg skills install --dry-run` and `adg skills check --project` in a
+   disposable checkout first. A project v1 hash is converted only after
+   verifying installed bytes. Missing or mismatched content gets an empty
+   hash in the migration result. Review it before restoring over edits.
+3. A writable install can persist v2 and backfill eligible pins. The v2
+   SHA-256 input uses UTF-8 byte ordering, framed paths and lengths, and
+   normalized text line endings. The global lock remains v3. GitHub subtree
+   SHAs are separate from project content hashes. An old global SHA-256
+   entry can require a refresh. Never silently mark an unverified checkout
+   current by assigning it today's upstream SHA.
+4. Review the lock diff. Restore with `adg skills install --frozen-lockfile`
+   in a clean checkout and compare the lock bytes and installed files. Frozen
+   protects the lock, while installation can still change files. Check for
+   missing commits and unavailable credentials independently.
+5. To roll back, restore the old CLI, matching saved lock and edited payloads
+   together. Reconcile links before reopening the runtime. An old writer may
+   mishandle a newer schema. Atomic lock replacement protects a single file,
+   not a whole multi-target install.
+
+## Integration boundary today
+
+```text
+bin/adg.ts
+  plugins -> src/commands -> selection and migration plan -> store -> runtime adapters
+  skills  -> one Node child -> vendor/skills/src/cli.ts -> commands
+                                                -> add/pipeline -> agents/installer
+                                                -> sources, skills, lock, security
+                                    internal API -> shared operations
+```
+
+The [upstream API](https://github.com/vercel-labs/skills/blob/v1.10.1/docs/api.md)
+exports explicit agent, resolve, install, list, remove and search operations.
+It does not provide complete update/sync parity. The child isolates process
+exit, terminal state, environment, module caches and exporter shutdown.
+Nested self-invocation has been removed. The root CLI suppresses its banner
+and update notice for quiet and JSON calls. The plugin skill resolver in
+`src/skills.ts` still describes manifest exposure. It does not install standalone
+skills or own their lock.
+
+ADG keeps its XDG universal path and global lock, filters inherited Git hooks,
+scopes explicit API tokens to github.com and falls back to host-specific
+`gh api`. Remote repository-root installs copy only SKILL.md. Put required
+support files in a named skill subdirectory. Generic Git restore carries
+locked subpaths separately; file URLs can carry a commit fragment. The
+shared OTel provider receives bounded events and subprocess outcomes. Raw
+upstream HTTP event delivery and arbitrary metadata forwarding stay disabled.
+
+## Proposed evolution, in reviewable increments
+
+These are designs for subsequent changes. No new ADG public API, configuration
+file, plugin lock format or activation policy is introduced by the sync.
+
+### 1. Make the fork measurable
+
+Generate a report from the pinned tree, comparing normalized relative paths
+and content digests. Classify every difference by owner, upstream reference,
+local test and removal condition. Keep dependencies, notices, test harness
+and runtime deltas separate. Fail on an unclassified delta or a stale fixture
+assumption. Keep the stable release as the default update target. Compare
+main separately for narrowly scoped backports.
+
+Prioritize [same-host submodules](https://github.com/vercel-labs/skills/pull/2992)
+and [updating existing targets](https://github.com/vercel-labs/skills/pull/2630).
+Exercise relative URLs, mixed hosts, nested submodules, missing checkouts,
+copies and symlinks. v1.10.1 limits protocols but does not enforce same-host
+recursion. Treat an incomplete checkout as insufficient deletion evidence.
+Evaluate the main branch's blob hash comparison fix against equivalent Git,
+blob and installed folder fixtures before changing any stored hash.
+
+### 2. Add a read-only service boundary first
+
+Introduce an internal skills adapter with list and resolve operations, a
+request-scoped cwd, home, host, cancellation signal and progress sink. Use
+the named upstream exports behind it. Return normalized facts plus structured
+diagnostics. Never import the CLI entry module from library code. Keep the
+child as the default until in-process calls can run twice with different
+homes, agent markers and token scopes without shared state or exporter
+shutdown. Resolve may fetch and must expose its network policy.
+
+Use the existing `src/command-outcome.ts` for exit status. Add an optional
+diagnostic code, operation, phase, retryability and a separate drift flag to
+an internal result. Render text and versioned JSON from that result. Preserve
+existing `add --json` arrays. A check with drift, a refused audit, a network
+failure and a cancelled prompt must produce distinguishable results. Gate a
+public export on declaration snapshots, package import tests, and a defined
+compatibility policy. Roll back by routing reads through the existing child.
+
+### 3. Share planning concepts and keep separate writers
+
+Reuse `src/source-intent.ts`, `src/source-history.ts`, `src/plugin-changes.ts`
+and `src/upgrade-plan.ts` as the plugin implementation. Expose a common
+read-only comparison with domain, scope, host, source, tracking ref, resolved
+commit, original name, installed alias, relative path and target. Tag hashes
+by algorithm and purpose. Plugin sourceHash, installedHash, Git tree IDs and
+project computedHash cannot be compared across purposes.
+
+| Evidence | Proposed action | Required protection |
+| --- | --- | --- |
+| Lock and bytes agree | Keep | No write or runtime restart |
+| Lock only | Restore | Verify pinned content and current target ownership |
+| Files only or ambiguous rename | Report | Require explicit adoption or selection |
+| Local edits and upstream drift | Conflict | Preserve edited payload and offer a diff |
+| Verified deletion | Propose removal | Check ownership, explicit choice and unchanged preconditions |
+| Timeout, auth failure, incomplete tree | Unknown | Preserve payload and receipt, retry that source only |
+
+Fetch independent sources with bounded concurrency. Preserve display order.
+Before applying a plan, acquire the relevant store lock and recheck the
+snapshot digest, target identity and authorization. Abort stale operations
+and replan. Use existing plugin migration transactions and native retries
+for plugins. Keep standalone locks under their own file mutex. If both
+domains target the same directory, report a conflict before writing. Avoid
+nested store locks. A shared report can show partial success without claiming
+cross-domain atomicity. Verify with competing writers, interrupted publication,
+offline replay and unchanged second runs.
+
+### 4. Defer configuration and runtime convergence until policy is explicit
+
+Upstream main adds [layered YAML](https://github.com/vercel-labs/skills/pull/2980),
+lazy agent definitions and optional ignore-file management. Start with a
+per-request agent registry that separates detection, supported operations,
+canonical paths and runtime activation. Cache scans by real path for the
+request lifetime only. Keep plugin adapters responsible for native hooks,
+marketplace registrations and repair.
+
+For proposed configuration, show the effective value and its origin. Allow
+project defaults for selectors and display. Reserve credential sources,
+execution permission, audit bypass, cross-host fetch and destructive cleanup
+for trusted user policy and explicit invocation. A project must never escalate
+its own permissions. Require explicit opt-in and an exact diff for ignore-file
+changes. Test two projects in one process, conflicting user/project settings,
+disabled config and an untrusted checkout. Retain the CLI-only path until
+those tests pass.
+
+### Verification and rollout criteria
+
+Run root typecheck, build, tests, dependency floors, documentation and isolation
+checks, then the upstream compatibility runner and installed tarball smoke.
+The runner overlays the fork on the exact public tag in a temporary checkout.
+It adapts XDG paths, local Git mirrors, parser and privacy expectations.
+It omits upstream bundle tests and two incompatible HTTP/auth assertions.
+ADG covers its own archive, no raw HTTP events and private-repository retries.
+Keep the upstream result labeled as adapted. Add macOS, Windows and Linux
+coverage before claiming platform parity.
+
+Measure cold start, repeated list, no-op check, changed-source fetches and
+repair separately on identical fixtures and Node versions. Record median,
+p95, subprocess count and bytes fetched. OTel dimensions must remain bounded
+by domain, operation, phase, outcome and error category. Never export source
+names, URLs, prompts, paths, command text, digests or user-provided metadata.
+Advance each stage only after behavior parity, zero unexpected writes, and
+repeatable rollback. Release and publication remain separate decisions.

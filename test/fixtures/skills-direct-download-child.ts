@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { runAdd } from "../../vendor/skills/src/add.ts";
+import { runAdd } from "../../vendor/skills/src/commands/add/add.ts";
 
 // Terminal controls must not share node:test's serialized result transport.
 assert.equal(process.env.NODE_TEST_CONTEXT, undefined);
