@@ -968,12 +968,14 @@ export async function recordProjectLock(
 /** Record `installed` well-known skills of `baseUrl` in the global lock. */
 export async function recordGlobalWellKnownLock(
   baseUrl: string,
-  installed: InstalledSkill[]
+  installed: InstalledSkill[],
+  installMode?: 'copy'
 ): Promise<void> {
   for (const { skill } of installed) {
     if (!isWellKnownSourceSkill(skill)) continue;
     await addSkillToLock(skill.name, {
       ...globalWellKnownLockEntry(baseUrl, skill.wellKnown),
+      ...(installMode && { installMode }),
       ...lockedSourceName(skill),
     });
   }

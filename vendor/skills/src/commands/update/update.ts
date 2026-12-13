@@ -594,6 +594,7 @@ export interface WellKnownUpdateItem {
   skillName?: string;
   digest: string;
   subagents?: string[];
+  installMode?: 'copy';
 }
 
 /** The name a lock item's skill has in its source. */
@@ -808,11 +809,14 @@ export async function processWellKnownUpdates(
       const item: WellKnownUpdateItem = itemByName.get(name) ?? { name, digest: '' };
       const outcome = await installFetched(source, {
         skills: [sourceNameOf(item)],
-        placement: await placementFor(isGlobal ? undefined : item.subagents),
+        placement: await placementFor(isGlobal ? undefined : item.subagents, item.installMode),
         select: async (skills) => skills.map((skill) => asLocked(skill, item)),
       });
-      if (isGlobal) await recordGlobalWellKnownLock(baseUrl, outcome.installed);
-      else await recordProjectLock(source, outcome.installed);
+      if (isGlobal) await recordGlobalWellKnownLock(baseUrl, outcome.installed, item.installMode);
+      else await recordProjectLock(source, outcome.installed, undefined, {
+        subagents: item.subagents,
+        installMode: item.installMode,
+      });
       if (reportInstall(name, { ok: outcome.installed.length > 0, ...outcome })) successCount++;
       else failCount++;
     }
@@ -1354,7 +1358,7 @@ export async function updateGlobalSkills(
 
     if (entry.sourceType === 'well-known' && entry.sourceBaseUrl && entry.wellKnownDigest) {
       const group = wellKnownGroups.get(entry.sourceBaseUrl) || [];
-      group.push({ name: skillName, skillName: entry.skillName, digest: entry.wellKnownDigest });
+      group.push({ name: skillName, skillName: entry.skillName, digest: entry.wellKnownDigest, installMode: entry.installMode });
       wellKnownGroups.set(entry.sourceBaseUrl, group);
       continue;
     }
@@ -1832,6 +1836,7 @@ export async function updateProjectSkills(
         name: skill.name,
         skillName: entry.skillName,
         digest: entry.wellKnownDigest,
+        installMode: entry.installMode,
         subagents: entry.subagents,
       });
       wellKnownGroups.set(entry.sourceUrl, group);

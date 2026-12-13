@@ -34,7 +34,7 @@
     },
     "snapshots": {
       "kind": "fix",
-      "reason": "Audit discoveries, count installation failures, use installed checkout evidence, isolate remote root files, preserve transient progress and count failed sources.",
+      "reason": "Preserve well-known placement, audit discoveries, count installation failures, use installed checkout evidence, isolate remote root files, preserve transient progress and count failed sources.",
       "removeWhen": "Receipts, root file boundaries and progress match in add and update.",
       "tests": [
         "test/skills-folder-hash.test.ts",
@@ -74,8 +74,8 @@
     },
     "manifest": {
       "kind": "backport",
-      "reason": "Stop cleanup on malformed or escaping project manifests.",
-      "removeWhen": "Release contains upstream PR 3041.",
+      "reason": "Stop cleanup on malformed or escaping project manifests. Enforce frozen hashes on cached remote skills.",
+      "removeWhen": "Release contains upstream PR 3041 and validates cached remote bytes.",
       "tests": [
         "test/skills-lock-migration.test.ts"
       ],
@@ -124,7 +124,7 @@
   },
   "harness": {
     "scripts/check-vendor-upstream.mjs": "a6eabf81854433bab496810d81f7f41b56709662ef2430168806a3303de564db",
-    "scripts/vendor-skills-tests.patch": "1377045c0087594d7a56b7de1a0a99c6958c737b8c4ef1add9a8e628a09bc949"
+    "scripts/vendor-skills-tests.patch": "5f1c2062f3b0b633aacf5b11d3c872ed0e2433e71576381c5c15b3bcef3b23c5"
   },
   "files": {
     "LICENSE": {
@@ -204,7 +204,7 @@
     },
     "src/commands/add/pipeline.ts": {
       "upstream": "b37990f4b60f0d17527500b16a7ac88933478b7149726ee217d2f1dfd5d0f16e",
-      "local": "eab2a1a87781546aa39682a9f1db8f8be728c6979383880f9d4f5f5febd6d2e8",
+      "local": "3e000ad33773e59a9af604752e67229462521c7b8f08f482e49732284b8ee42c",
       "patch": "snapshots"
     },
     "src/commands/add/targets.ts": {
@@ -249,7 +249,7 @@
     },
     "src/commands/sync.ts": {
       "upstream": "9e18466254451e5bdbecc86f4f058c699dcde7ad9dcda2901143b089a98510e2",
-      "local": "37841c82ee92f65e91512a1bab364a2749029c41371aab8fa2e8816c5e3ba8c6",
+      "local": "c1a4d96f06d3cc068b0663dfab31ba13d07d9a5d8ab03e5d8c45c03eed563b56",
       "patch": "manifest"
     },
     "src/commands/update/notice.ts": {
@@ -271,7 +271,7 @@
     },
     "src/commands/update/update.ts": {
       "upstream": "436368dfdbe950e85b00e47db616f92572db89d830bb460d87f6395e70b5b8f5",
-      "local": "e5cacae2572123c55d609d8859ebda3f7e85713050c3bf33f015808cfa204b58",
+      "local": "af223f3f148b64ee30460e0e558c51382a24627b217940a0ead220977bff8e99",
       "patch": "snapshots"
     },
     "src/commands/use.ts": {

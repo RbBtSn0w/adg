@@ -869,7 +869,21 @@ export async function runSync(args: string[], options: SyncOptions = {}): Promis
         )
       )
         continue;
-      const skill = await parseSkillMd(join(getCanonicalPath(name, { cwd }), 'SKILL.md'));
+      const root = getCanonicalPath(name, { cwd });
+      const manifest = join(root, 'SKILL.md');
+      if (frozen) {
+        const valid = (await lstat(root)).isDirectory() &&
+          (await lstat(manifest).catch(() => undefined))?.isFile();
+        const reason = valid
+          ? lockChangeReason(localLock, name, {
+              computedHash: await computeSkillFolderHash(root),
+              version: entry.version,
+            })
+          : `${name} has an invalid cached skill`;
+        if (reason && failOnLockChanges([reason])) return;
+      }
+      const skill = await parseSkillMd(manifest);
+      if (frozen && !skill && failOnLockChanges([`${name} has an invalid manifest`])) return;
       if (skill) cachedRemoteSkills.push({ skill, source: entry.source });
     }
   }
