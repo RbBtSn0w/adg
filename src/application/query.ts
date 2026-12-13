@@ -102,7 +102,7 @@ function skills(dir: string, file: string, global: boolean): Entry[] {
   const seen = new Set<string>();
   return Object.entries(lock.skills).map(([name, raw]) => {
     const key = sanitizeName(name);
-    if (!safeSegment(name) || !safeSegment(key) || seen.has(key) || !raw || typeof raw !== "object" || Array.isArray(raw)) {
+    if (!name || /[\x00-\x1f\x7f-\x9f]/.test(name) || !safeSegment(key) || seen.has(key) || !raw || typeof raw !== "object" || Array.isArray(raw)) {
       throw Error("Invalid identity");
     }
     seen.add(key);

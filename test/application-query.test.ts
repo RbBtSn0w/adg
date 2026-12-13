@@ -92,3 +92,16 @@ test("canonical links and incomplete directories never masquerade as healthy cop
   assert.equal(stopped.status, "cancelled");
   assert.equal(stopped.items.length, 1);
 });
+
+test("skill names remain display labels and only sanitized paths address the store", async () => {
+  const ctx = context();
+  const dir = join(ctx.cwd, ".agents/skills/team-demo");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "SKILL.md"), "fixture");
+  const file = join(ctx.cwd, "skills-lock.json");
+  const inspect = () => query(ctx, { domain: "skills", operation: "list" });
+  writeFileSync(file, JSON.stringify({ version: 2, skills: { "Team/Demo": {} } }));
+  assert.deepEqual((await inspect()).items, [{ name: "Team/Demo", state: "present" }]);
+  writeFileSync(file, JSON.stringify({ version: 2, skills: { "Team/Demo": {}, "team:demo": {} } }));
+  assert.equal((await inspect()).status, "failure");
+});
