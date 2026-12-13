@@ -300,6 +300,11 @@ flowchart LR
   G -->|Current| H[Rename and report payload result]
 ```
 
+Skills add, source-based install, remove, find, init and use now reject
+an ignored --dry-run flag before execution. Use source-free install or sync
+for supported upstream previews. Use recover for an approved backup restore.
+Removing --dry-run authorizes an actual operation. Recheck scripts first.
+
 Mutation order is ADG process-identity mutex, then the short Skills
 receipt lock at publication. Discovery and independent upstream fetches
 inside an update retain their domain concurrency. Preview takes no locks.

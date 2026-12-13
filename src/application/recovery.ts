@@ -66,7 +66,7 @@ function fingerprint(source: string, skill: boolean) {
   function visit(path: string) {
     const stat = lstatSync(path);
     const name = relative(source, path);
-    digest.update(JSON.stringify([name, stat.isFile() ? stat.mode & 0o777 : 0, stat.isFile() ? stat.size : 0, stat.isFile()]));
+    digest.update(JSON.stringify([name, stat.mode & 0o7777, stat.isFile() ? stat.size : 0, stat.isFile()]));
     if (stat.isFile()) digest.update(readFileSync(path));
     else if (stat.isDirectory()) {
       for (const entry of readdirSync(path, { withFileTypes: true }).sort((a,b) => a.name < b.name ? -1 : 1)) {

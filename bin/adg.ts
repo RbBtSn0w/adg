@@ -286,7 +286,7 @@ async function main(argv: string[]): Promise<number | void> {
           if (verb) span.setAttribute("adg.command.verb", verb);
           // Interactive find can install. Read-only verbs never wait for a writer.
           outcome = verb && SKILLS_OPERATIONS.has(verb) && !["check", "list", "ls", "use"].includes(verb)
-            && !wantsHelp(rest) && !rest.includes("--dry-run")
+            && !wantsHelp(rest)
             ? await withStoreMutex(process.cwd(), () => runSkills(verb, rest))
             : runSkills(verb, rest);
           break;

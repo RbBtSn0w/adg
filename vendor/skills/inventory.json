@@ -15,11 +15,12 @@
     },
     "use": {
       "kind": "security",
-      "reason": "Require OpenClaw consent independently of audit bypass, parse one agent and trace agent execution.",
+      "reason": "Reject ignored dry-run flags, require OpenClaw consent independently of audit bypass, parse one agent and trace agent execution.",
       "removeWhen": "Upstream provides equivalent consent, parser and launch hooks.",
       "tests": [
         "test/use.test.ts",
-        "test/skills-add.test.ts"
+        "test/skills-add.test.ts",
+        "test/recovery-plan.test.ts"
       ],
       "reference": "https://github.com/vercel-labs/skills/blob/v1.10.1/src/commands/use.ts"
     },
@@ -192,7 +193,7 @@
     },
     "src/cli.ts": {
       "upstream": "b3b8ca9a1e35d9d8c37f753863184f90a43d4259f4ec843f5ef24b8035acf198",
-      "local": "1a70c8bcb9f5e2515368803e46484f494a06c2f935ac4f5ce01545b2c66b7128",
+      "local": "89c3e731789f381d4840e7152f9a135674af0ced4bd2cd37cd59035278d9f6d7",
       "patch": "use"
     },
     "src/commands/add/add.ts": {

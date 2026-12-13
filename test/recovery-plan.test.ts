@@ -97,3 +97,28 @@ test("CLI requires approval of the same canonical target and rejects copy-only r
   writeFileSync(lock, JSON.stringify(receipt));
   assert.equal((await planRecovery(ctx, request)).action, "preserve");
 });
+
+test("ignored preview flags never authorize an add or removal", async t => {
+  const { ctx, request, target } = await setup(t);
+  mkdirSync(target, { recursive: true });
+  writeFileSync(join(target, "SKILL.md"), readFileSync(join(request.source, "SKILL.md")));
+  for (const args of [["remove", "demo"], ["add", request.source], ["install", request.source]]) {
+    const result = spawnAdg(["skills", ...args, "--dry-run", "-y", "-a", "codex"], {
+      cwd: ctx.cwd, isolationRoot: join(ctx.cwd, "sandbox"),
+      env: { HOME: ctx.home, USERPROFILE: ctx.home, DISABLE_TELEMETRY: "1" },
+    }).result;
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, /--dry-run/);
+    assert.ok(existsSync(join(target, "SKILL.md")));
+  }
+});
+
+test("directory permission changes invalidate approval where modes are supported", async t => {
+  const { chmodSync, statSync } = await import("node:fs");
+  const { ctx, request } = await setup(t);
+  const before = await planRecovery(ctx, request);
+  const mode = statSync(request.source).mode;
+  chmodSync(request.source, (mode & 0o777) ^ 0o010);
+  const after = await planRecovery(ctx, request);
+  assert.equal(after.id === before.id, statSync(request.source).mode === mode);
+});
