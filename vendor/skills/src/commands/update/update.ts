@@ -2040,18 +2040,13 @@ export async function updateProjectSkills(
         const current = skillPath && skillAt.get(skillPath);
         if (!skillPath || !current) continue;
 
-        if (current.name !== (skill.entry.skillName ?? skill.name)) {
-          console.error(`Skill name changed at ${skillPath}. Retained ${skill.name}. Review the new name before reinstalling.`);
-          failCount++;
-          continue;
-        }
-
-        // Hash the clone the same way `add` records computedHash, so an
-        // unchanged skill is not reinstalled.
-        const locked = asLocked(current, { name: skill.name, skillName: skill.entry.skillName });
+        // Track a source rename as an alias, keeping the installed name stable.
+        const locked = renameSkill(current, skill.name);
         const computedHash = await sourceSkillHash(locked).catch(() => null);
         const changed =
-          skillPath !== skill.entry.skillPath || computedHash !== skill.entry.computedHash;
+          skillPath !== skill.entry.skillPath ||
+          locked.renamedFrom !== skill.entry.skillName ||
+          computedHash !== skill.entry.computedHash;
         if (!changed && onDisk.has(skill.name)) {
           upToDateCount++;
           // Pin a lock written before commits were recorded, so restores stop following the branch
@@ -2098,6 +2093,7 @@ export async function updateProjectSkills(
           if (outcome.ok && computedHash) {
             await addSkillToLocalLock(skill.name, {
               ...skill.entry,
+              skillName: locked.renamedFrom,
               skillPath,
               computedHash,
               eveHash: undefined,

@@ -396,7 +396,7 @@ test("sync prunes only unchanged cached Eve copies", () => {
 });
 
 for (const gitlab of [true, false]) test(gitlab ? "GitLab receipt restores its locked folder" :
-  "Git update rejects name drift before writing", () => {
+  "Git update preserves the installed name across upstream name drift", () => {
   withGitSkills((project, source, add, cli) => {
     add("demo");
     cli("add", source, "-a", "codex");
@@ -416,13 +416,20 @@ for (const gitlab of [true, false]) test(gitlab ? "GitLab receipt restores its l
       rmSync(installed, { recursive: true });
       cli("install", "-a", "codex", "--frozen-lockfile");
     } else {
-      const { result } = spawnAdg(["skills", "update", "-y"], {
-        cwd: project, isolationRoot: join(project, "sandbox"), timeout: 30000,
-        env: { HOME: project, USERPROFILE: project, DISABLE_TELEMETRY: "1" },
-      });
-      assert.match(result.stdout + result.stderr, /name changed/i);
+      cli("update", "-p", "--discover");
       assert.ok(!existsSync(join(project, ".agents/skills/other")));
-      assert.deepEqual(readFileSync(lock), original);
+      const after = readFileSync(lock);
+      const entries = JSON.parse(after.toString()).skills;
+      assert.deepEqual(Object.keys(entries), ["demo"]);
+      assert.equal(entries.demo.skillName, "other");
+      const updated = readFileSync(join(installed, "SKILL.md"), "utf8");
+      assert.match(updated, /name: demo/);
+      assert.match(updated, /Changed/);
+      rmSync(installed, { recursive: true });
+      cli("install", "-a", "codex", "--frozen-lockfile");
+      assert.deepEqual(readFileSync(lock), after);
+      assert.equal(readFileSync(join(installed, "SKILL.md"), "utf8"), updated);
+      return;
     }
     assert.match(readFileSync(join(installed, "SKILL.md"), "utf8"), /Body/);
   });

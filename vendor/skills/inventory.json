@@ -34,7 +34,7 @@
     },
     "snapshots": {
       "kind": "fix",
-      "reason": "Reject name drift before Git updates. Refresh discovered, downloaded and well-known Eve receipts. Verify frozen well-known bytes before installation, preserve well-known placement, audit discoveries, count installation failures, use installed checkout evidence, isolate remote root files, preserve transient progress and count failed sources.",
+      "reason": "Preserve installed names as aliases across Git source renames. Refresh discovered, downloaded and well-known Eve receipts. Verify frozen well-known bytes before installation, preserve well-known placement, audit discoveries, count installation failures, use installed checkout evidence, isolate remote root files, preserve transient progress and count failed sources.",
       "removeWhen": "Receipts, root file boundaries and progress match in add and update.",
       "tests": [
         "test/skills-folder-hash.test.ts",
@@ -273,7 +273,7 @@
     },
     "src/commands/update/update.ts": {
       "upstream": "436368dfdbe950e85b00e47db616f92572db89d830bb460d87f6395e70b5b8f5",
-      "local": "39e1033a66d15e25fc160a76cbe07a2e2a5c80e39e3e330088f5c6b0fba9f36c",
+      "local": "36118fbf6f0788ec54a1003ca783497e4f71d86c2afca207e2d6e5bd87d92989",
       "patch": "snapshots"
     },
     "src/commands/use.ts": {
