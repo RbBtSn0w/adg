@@ -11,6 +11,8 @@ export function emptyLock(): PluginLock {
   return { version: LOCK_VERSION, plugins: {} };
 }
 
+export class UnsupportedPluginLock extends Error {}
+
 export function readLock(file: string, telemetrySpan?: Pick<Span, "addEvent">): PluginLock {
   if (!existsSync(file)) return emptyLock();
   const raw = JSON.parse(readFileSync(file, "utf8")) as unknown;
@@ -33,7 +35,7 @@ export function readLock(file: string, telemetrySpan?: Pick<Span, "addEvent">): 
     return upgraded;
   }
   if (parsed.version !== LOCK_VERSION) {
-    throw new Error(
+    throw new UnsupportedPluginLock(
       `${file} uses unsupported lock version ${parsed.version}; expected ${LOCK_VERSION}. ` +
         "Run `adg plugins migrate` with the same scope flag to upgrade it.",
     );

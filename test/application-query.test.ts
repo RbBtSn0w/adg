@@ -1,0 +1,94 @@
+import { test, afterEach } from "node:test";
+import assert from "node:assert/strict";
+import { symlinkSync, rmSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { tmp } from "./helpers.ts";
+import { query, type Context } from "../src/application/query.ts";
+import { spawnAdg } from "./sandbox-helpers.mjs";
+import { computeSkillFolderHash } from "../vendor/skills/src/skills/hash.ts";
+
+const roots: string[] = [];
+afterEach(() => {
+  for (const dir of roots.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+function context(): Context {
+  const cwd = tmp(), home = tmp();
+  roots.push(cwd, home);
+  return { cwd, home, scope: "project", env: {}, network: "offline", credentials: "none" };
+}
+
+test("parallel queries isolate cwd and home without installing a provider or persisting migration", async () => {
+  const a = context(), b = context();
+  b.scope = "global";
+  for (const [root, name] of [[a.cwd, "alpha"], [b.home, "beta"]] as const) {
+    const dir = join(root, ".agents/skills", name);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "SKILL.md"), "# Fixture");
+  }
+  const lock = join(a.cwd, "skills-lock.json");
+  const bytes = JSON.stringify({ version: 2, skills: { alpha: { computedHash: await computeSkillFolderHash(join(a.cwd, ".agents/skills/alpha")) } } });
+  writeFileSync(lock, bytes);
+  const run = (ctx: Context) => query(ctx, { domain: "skills", operation: "check" });
+  const [one, two] = await Promise.all([run(a), run(b)]);
+  assert.deepEqual(one.items.map(i => i.name), ["alpha"]);
+  assert.equal(one.status, "success");
+  assert.equal(two.status, "drift");
+  assert.equal(two.items[0]?.name, "beta");
+  assert.equal(readFileSync(lock, "utf8"), bytes);
+  const abort = new AbortController();
+  abort.abort();
+  assert.equal((await run({ ...a, signal: abort.signal })).status, "cancelled");
+  writeFileSync(lock, "{private");
+  assert.equal((await run(a)).status, "failure");
+  assert.equal((await run(b)).status, "drift");
+});
+
+test("plugin CLI emits one local query result and rejects ambiguous scope", () => {
+  const ctx = context();
+  const args = ["query", "plugins", "list", "--json"];
+  const run = (opts: string[]) => spawnAdg([...args, ...opts], {
+    cwd: ctx.cwd, isolationRoot: ctx.home, env: { DISABLE_TELEMETRY: "1" },
+  }).result;
+  const result = run([]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout).items, []);
+  assert.equal(run(["--global", "--project"]).status, 1);
+});
+
+test("lock errors, name resolution, incomplete verification and redacted progress", async () => {
+  const ctx = context();
+  const dir = join(ctx.cwd, ".agents/plugins");
+  mkdirSync(join(dir, "alpha"), { recursive: true });
+  mkdirSync(join(dir, "alpha/.agents"));
+  writeFileSync(join(dir, "alpha/.agents/.plugin.json"), "{");
+  const row = { origin: { type: "local", path: "/private-source" }, version: "1.0.0" };
+  writeFileSync(join(dir, ".plugin-lock.json"), JSON.stringify({ version: 6, plugins: { alpha: row, beta: row } }));
+  const seen: number[] = [];
+  ctx.progress = n => seen.push(n);
+  const data = await query(ctx, { domain: "plugins", operation: "check" });
+  assert.deepEqual(seen, [1, 2]);
+  assert.equal(data.status, "partial");
+  assert.equal(data.items[1]?.state, "missing");
+  assert.ok(!JSON.stringify(data).includes("private-source"));
+  assert.equal((await query(ctx, { domain: "plugins", operation: "resolve", term: "absent" })).status, "action-required");
+  assert.equal((await query(ctx, { domain: "plugins", operation: "search", term: "ALP" })).items.length, 1);
+  writeFileSync(join(ctx.cwd, "skills-lock.json"), '{"version":999,"skills":{}}');
+  assert.equal((await query(ctx, { domain: "skills", operation: "list" })).status, "unsupported");
+});
+
+test("canonical links and incomplete directories never masquerade as healthy copies", async () => {
+  const ctx = context();
+  const dir = join(ctx.cwd, ".agents/skills");
+  mkdirSync(join(dir, "empty"), { recursive: true });
+  symlinkSync(ctx.home, join(dir, "linked"), "junction");
+  symlinkSync(ctx.home, join(dir, "external"), "junction");
+  writeFileSync(join(ctx.cwd, "skills-lock.json"), JSON.stringify({ version: 2, skills: { empty: {}, linked: {} } }));
+  const data = await query(ctx, { domain: "skills", operation: "check" });
+  assert.deepEqual(data.items.map(i => i.reason), ["incomplete", "link", "link"]);
+  const controller = new AbortController();
+  const stopped = await query({ ...ctx, signal: controller.signal, progress: () => controller.abort() },
+    { domain: "skills", operation: "list" });
+  assert.equal(stopped.status, "cancelled");
+  assert.equal(stopped.items.length, 1);
+});

@@ -239,7 +239,7 @@ async function main(argv: string[]): Promise<number | void> {
     try {
       span.setAttribute("process.executable.name", "adg");
       span.setAttribute("process.pid", process.pid);
-      if (domain !== "skills") span.setAttribute("process.command_args", sanitizeArgs(["adg", ...argv]));
+      if (!["skills", "skill", "query"].includes(domain)) span.setAttribute("process.command_args", sanitizeArgs(["adg", ...argv]));
       span.setAttribute("adg.command.is_operation", telemetryCountsAsOperation(argv));
       const scope = rest.includes("--global") && rest.includes("--project")
         ? "both"
@@ -261,12 +261,15 @@ async function main(argv: string[]): Promise<number | void> {
       // socket so it cannot delay process exit).
       const currentVersion = getVersion();
       span.setAttribute("cli.version", currentVersion);
-      if (domain !== "update" && !(domain === "skills" && rest.some(arg => ["-q", "--quiet", "--json"].includes(arg)))) {
+      if (domain !== "query" && domain !== "update" && !(domain === "skills" && rest.some(arg => ["-q", "--quiet", "--json"].includes(arg)))) {
         const latestVersion = checkForUpdate(currentVersion);
         if (latestVersion) process.stderr.write(formatUpdateNotice(currentVersion, latestVersion));
       }
 
       switch (domain) {
+        case "query":
+          outcome = await (await import("../src/cli/query.ts")).runQuery(argv.slice(1), span);
+          break;
         case "plugins":
         case "plugin": // tolerated alias
           span.setAttribute("adg.command.domain", "plugins");

@@ -214,3 +214,35 @@ Run verify against NEXT, check:vendor-deps, check:vendor-upstream, typecheck,
 build and test. Install the packed artifact through check:package-smoke.
 Keep the sync and policy changes separately reviewable. Never reuse the
 preview as an installed tree.
+
+## Offline application queries
+
+`adg query <plugins|skills> <list|discover|check|inspect|resolve|search>`
+provides a separate local view. The last three operations take a name
+(search accepts a substring). Project is the default. Use --global for
+the user store. --json prints one result, --quiet suppresses rendering
+and --verbose includes the count. Examples:
+
+```sh
+adg query skills discover --json
+adg query plugins inspect demo --global
+adg query skills check --project
+```
+
+The CLI translates the result to CommandOutcome. Success returns zero,
+cancellation returns 130 and other outcomes return one. Read status and
+diagnostics for drift, partial evidence, unsupported schemas, action required,
+failure and retryable store errors. Progress is separate from the final
+result. The internal query function accepts absolute paths, explicit
+environment, optional cancellation, progress and caller-owned span. It
+does not create a provider, parse CLI arguments or install global handlers.
+Each call reads a fresh snapshot. The upstream API still has ambient agent
+definitions, process-level state and a different global path contract.
+
+List and resolve read tracked identities. Discover adds untracked directories.
+Check verifies managed plugin content and canonical v2 skills. Global Git
+tree IDs and legacy skill hashes cannot attest installed bytes. Unknown
+evidence requires investigation. Native registration, other agent copies
+and remote freshness are outside this view. Existing list, update and
+check commands retain their richer runtime and network behavior. No
+public SDK, store migration or implicit authorization is introduced.
