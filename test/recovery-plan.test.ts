@@ -122,3 +122,47 @@ test("directory permission changes invalidate approval where modes are supported
   const after = await planRecovery(ctx, request);
   assert.equal(after.id === before.id, statSync(request.source).mode === mode);
 });
+
+test("a distinct case-only backup sibling is eligible on case-sensitive volumes", async t => {
+  const { ctx, request, target, file } = await setup(t);
+  const source = join(ctx.cwd, ".agents/skills/Demo");
+  mkdirSync(source, { recursive: true });
+  writeFileSync(join(source, "SKILL.md"), readFileSync(file));
+  const plan = await planRecovery(ctx, { ...request, source });
+  if (existsSync(target)) {
+    assert.equal(plan.action, "keep");
+  } else {
+    assert.equal(plan.action, "restore");
+    assert.equal((await applyRecovery(ctx, { ...request, source }, plan.id)).status, "restored");
+  }
+  assert.deepEqual(readFileSync(join(source, "SKILL.md")), readFileSync(file));
+});
+
+test("plugin recovery cleans read-only staging without changing backup permissions", async t => {
+  const { chmodSync, statSync, readdirSync } = await import("node:fs");
+  const { ctx } = await setup(t);
+  const { dir: source } = scaffoldSource(ctx.cwd);
+  const pluginsDir = join(ctx.cwd, ".agents/plugins");
+  const request = { domain: "plugins" as const, name: "pkgdemo", source };
+  const installed = installPlugin({ source, pluginsDir, selection: { components: ["skills"], skills: ["hello"] } });
+  rmSync(installed.installedTo, { recursive: true });
+  const restricted = join(source, "skills/hello");
+  const mode = statSync(restricted).mode & 0o777;
+  chmodSync(restricted, 0o555);
+  try {
+    const before = statSync(restricted).mode;
+    const plan = await planRecovery(ctx, request);
+    assert.equal(plan.action, "restore");
+    assert.equal((await applyRecovery(ctx, request, plan.id)).status, "restored");
+    assert.equal(statSync(restricted).mode, before);
+    assert.equal((await planRecovery(ctx, request)).action, "keep");
+    assert.ok(!readdirSync(pluginsDir).some(name => name.startsWith(".adg-recovery-")));
+  } finally {
+    chmodSync(restricted, mode);
+    for (const dir of [installed.installedTo, ...readdirSync(pluginsDir)
+      .filter(name => name.startsWith(".adg-recovery-")).map(name => join(pluginsDir, name, "source"))]) {
+      const path = join(dir, "skills/hello");
+      if (existsSync(path)) chmodSync(path, mode);
+    }
+  }
+});

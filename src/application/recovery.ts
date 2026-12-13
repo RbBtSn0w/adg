@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { cpSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
+import { chmodSync, cpSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { parse, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { withFileLock } from "../../vendor/skills/src/lock/file.ts";
 import { computeSkillFolderHash, isExcluded } from "../../vendor/skills/src/skills/hash.ts";
@@ -33,8 +33,39 @@ interface Plan {
 }
 
 function contains(parent: string, child: string) {
-  const rel = relative(parent.toLowerCase(), child.toLowerCase());
+  const rel = relative(parent, child);
   return rel !== ".." && !rel.startsWith(".." + sep) && !isAbsolute(rel);
+}
+
+// Store roots can both be absent. Keep conservative collision checks there.
+function storeOverlap(a: string, b: string) {
+  const left = a.toLowerCase(), right = b.toLowerCase();
+  return contains(left, right) || contains(right, left);
+}
+
+// Resolve the existing prefix on the actual volume, including case and symlink aliases.
+function physicalPath(path: string): string {
+  let prefix = resolve(path);
+  while (!lstatSync(prefix, { throwIfNoEntry: false })) {
+    const parent = dirname(prefix);
+    if (parent === prefix) throw Error("No filesystem anchor");
+    prefix = parent;
+  }
+  return resolve(realpathSync.native(prefix), relative(prefix, path));
+}
+
+// Only the private staging tree may need write access after copying a read-only backup.
+function clearStaging(path: string) {
+  function unlock(dir: string) {
+    const stat = lstatSync(dir);
+    if (!stat.isDirectory()) return;
+    if ((stat.mode & 0o700) !== 0o700) chmodSync(dir, (stat.mode & 0o777) | 0o700);
+    for (const child of readdirSync(dir, { withFileTypes: true })) {
+      if (child.isDirectory()) unlock(join(dir, child.name));
+    }
+  }
+  unlock(path);
+  rmSync(path, { recursive: true, force: true });
 }
 
 // Canonicalize the trusted request anchors (macOS /var and /tmp alias /private).
@@ -85,13 +116,13 @@ function destinations(ctx: Context, request: RecoveryRequest) {
   const lock = skill ? paths.skillLock : lockPath(paths.plugins);
   const root = paths[request.domain];
   if (!isAbsolute(root) || !isAbsolute(ctx.cwd) || !isAbsolute(ctx.home) ||
-    contains(paths.plugins, paths.skills) || contains(paths.skills, paths.plugins)) throw Error("Store conflict");
+    storeOverlap(paths.plugins, paths.skills)) throw Error("Store conflict");
   const a = checkStore(ctx, paths.plugins);
   const b = checkStore(ctx, paths.skills);
   const other = roots({ ...ctx, scope: ctx.scope === "global" ? "project" : "global" });
   const managed = skill ? b : a;
   const opposite = checkStore(ctx, skill ? other.plugins : other.skills);
-  if (contains(a, b) || contains(b, a) || contains(managed, opposite) || contains(opposite, managed)) {
+  if (storeOverlap(a, b) || storeOverlap(managed, opposite)) {
     throw Error("Physical conflict");
   }
   if (!lstatSync(lock).isFile()) throw Error("Invalid lock");
@@ -144,6 +175,8 @@ async function preview(ctx: Context, request: RecoveryRequest, expectedCopy?: st
     if (evidence.status !== "drift" || evidence.items[0]?.state !== "missing" ||
       lstatSync(target, { throwIfNoEntry: false })) return finish("preserve", "occupied-or-unverified");
     if (!isAbsolute(source) || contains(source, target) || contains(target, source)) return finish("preserve", "source-conflict");
+    const backup = physicalPath(source), destination = physicalPath(target);
+    if (contains(backup, destination) || contains(destination, backup)) return finish("preserve", "source-conflict");
     const snapshot = fingerprint(source, !plugin);
     if (expectedCopy && expectedCopy !== snapshot) return finish("preserve", "snapshot-changed");
     const anchor = domain === "skills" ? ctx.cwd : roots(ctx).plugins;
@@ -217,7 +250,13 @@ export async function applyRecovery(ctx: Context, request: RecoveryRequest, appr
           // The short-lived companion lock covers only the final receipt check and rename.
           return await (plugin ? publish() : withFileLock(lock, () => Error("Busy"), publish));
         } finally {
-          rmSync(staging, { recursive: true, force: true });
+          try {
+            clearStaging(staging);
+          } catch {
+            // A cleanup error cannot undo a committed rename or replace its outcome.
+            recordTelemetryEvent("adg.recovery", { "adg.domain": request.domain,
+              "adg.phase": "cleanup", "adg.result": "failed" }, ctx.span);
+          }
         }
       };
       return execute();
