@@ -34,7 +34,7 @@
     },
     "snapshots": {
       "kind": "fix",
-      "reason": "Use installed checkout evidence, isolate remote root files, preserve transient progress and count failed sources.",
+      "reason": "Audit discoveries, count installation failures, use installed checkout evidence, isolate remote root files, preserve transient progress and count failed sources.",
       "removeWhen": "Receipts, root file boundaries and progress match in add and update.",
       "tests": [
         "test/skills-folder-hash.test.ts",
@@ -53,9 +53,18 @@
       ],
       "reference": "https://github.com/vercel-labs/skills/blob/v1.10.1/src/commands/install.ts"
     },
+    "eve": {
+      "kind": "fix",
+      "reason": "Match Eve transformed content only at Eve placements.",
+      "removeWhen": "Eve copies use installed evidence on removal.",
+      "tests": [
+        "test/skills-lock-migration.test.ts"
+      ],
+      "reference": "https://github.com/vercel-labs/skills/blob/v1.10.1/src/commands/remove.ts"
+    },
     "migration": {
       "kind": "storage",
-      "reason": "Serialize writable migration with additions and reject array maps.",
+      "reason": "Respect live lock owners, serialize writable migration with additions and reject array maps.",
       "removeWhen": "Concurrent migration preserves new entries and invalid shapes fail.",
       "tests": [
         "test/skills-lock-migration.test.ts"
@@ -114,7 +123,7 @@
   },
   "harness": {
     "scripts/check-vendor-upstream.mjs": "a6eabf81854433bab496810d81f7f41b56709662ef2430168806a3303de564db",
-    "scripts/vendor-skills-tests.patch": "bdbefe9d570b6bff04c9d45c78658cfe3d97c38de21553d9e6c3cba9a6983c72"
+    "scripts/vendor-skills-tests.patch": "1377045c0087594d7a56b7de1a0a99c6958c737b8c4ef1add9a8e628a09bc949"
   },
   "files": {
     "LICENSE": {
@@ -234,7 +243,8 @@
     },
     "src/commands/remove.ts": {
       "upstream": "3d7c0dbf916cad74e12cf15a9ac362102fdc3099a01f6a3c1c951e61939fae1d",
-      "local": "3d7c0dbf916cad74e12cf15a9ac362102fdc3099a01f6a3c1c951e61939fae1d"
+      "local": "a23f1c31d89abd94b60dab5ab06dd925eee002210372517182c5da0458b28e36",
+      "patch": "eve"
     },
     "src/commands/sync.ts": {
       "upstream": "9e18466254451e5bdbecc86f4f058c699dcde7ad9dcda2901143b089a98510e2",
@@ -260,7 +270,7 @@
     },
     "src/commands/update/update.ts": {
       "upstream": "436368dfdbe950e85b00e47db616f92572db89d830bb460d87f6395e70b5b8f5",
-      "local": "011cddb17bbf1207a80ef18c2935915845fdbbf6a6c6b01c00dbe97f4759f730",
+      "local": "84ca33f8dbbc48931130e29c3d7751905cd75b207a3edc08b223933786e609b8",
       "patch": "snapshots"
     },
     "src/commands/use.ts": {
@@ -279,7 +289,7 @@
     },
     "src/lock/file.ts": {
       "upstream": "227cffa20ff78423f168402f667c591415e320c6dd9d4e46d95ad37c652cf4ec",
-      "local": "ebfcc94639a3b94c4959b83ed7e626175f4d60ec41f62b941d86eb7ff261b938",
+      "local": "ae2b74d3b6ea63cac40776b72bc15bfcbd9de3e478adaa4b9cb59131ef862fa6",
       "patch": "migration"
     },
     "src/lock/global.ts": {

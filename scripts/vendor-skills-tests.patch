@@ -1,3 +1,38 @@
+diff --git a/tests/update.test.ts b/tests/update.test.ts
+--- a/tests/update.test.ts
++++ b/tests/update.test.ts
+@@ -410,4 +410,18 @@
+     });
+
++    it('counts a failed lock write after installation', async () => {
++      vi.mocked(localLock.readLocalLock).mockResolvedValue({ version: 2, skills: {
++        alpha: { source: 'owner/repo', skillPath: 'alpha/SKILL.md', sourceType: 'github', computedHash: 'old' },
++      } });
++      vi.mocked(git.cloneRepo).mockResolvedValue('/tmp/repo');
++      vi.mocked(skills.discoverSkills).mockResolvedValue([
++        { name: 'alpha', path: '/tmp/repo/alpha', description: 'Fixture', rawContent: '' },
++      ]);
++      vi.mocked(localLock.computeSkillFolderHash).mockResolvedValue('new');
++      vi.mocked(localLock.addSkillToLocalLock).mockRejectedValueOnce(new Error('read-only'));
++      expect(await updateProjectSkills({ yes: true })).toMatchObject({ successCount: 0, failCount: 1 });
++      expect(localLock.addSkillToLocalLock).toHaveBeenCalled();
++    });
++
+     it('does not reinstall a project skill whose content hash is unchanged', async () => {
+       vi.mocked(localLock.readLocalLock).mockResolvedValue({
+@@ -2176,4 +2190,12 @@
+       expect(output).toContain('npx skills update -p --discover');
+       logSpy.mockRestore();
++      flagSkills('skill-b');
++      vi.mocked(p.confirm).mockResolvedValue(false);
++      await updateProjectSkills({ discover: true });
++      expect(securityAudit.findFlaggedAudits).toHaveBeenCalledWith([
++        { parsed: expect.objectContaining({ type: 'github' }), skills: [expect.objectContaining({ name: 'skill-b' })] },
++      ]);
++      expect(p.confirm).toHaveBeenCalled();
++      expect(add.installToTargets).not.toHaveBeenCalled();
+     });
+   });
 diff --git a/src/commands/add/add.test.ts b/src/commands/add/add.test.ts
 --- a/src/commands/add/add.test.ts
 +++ b/src/commands/add/add.test.ts

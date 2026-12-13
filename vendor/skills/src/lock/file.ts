@@ -141,9 +141,8 @@ async function renameWithWindowsRetry(src: string, dest: string): Promise<void> 
   }
 }
 
-// The lock is held only for one read and one write, so a lock older than
-// STALE_LOCK_MS was left by a crashed process. It must be shorter than the
-// acquire timeout, or a waiter gives up before it may break the stale lock.
+// Migration can hash a large installation. Age only triggers an owner check.
+// Empty legacy locks retain the former crash recovery behavior.
 const LOCK_ACQUIRE_TIMEOUT_MS = 10_000;
 const STALE_LOCK_MS = 5_000;
 
@@ -163,7 +162,11 @@ export async function withFileLock<T>(
   while (true) {
     try {
       const handle = await open(mutexPath, 'wx');
-      await handle.close().catch(() => {});
+      try {
+        await handle.writeFile(String(process.pid));
+      } finally {
+        await handle.close().catch(() => {});
+      }
       break;
     } catch (error) {
       // On Windows, creating the mutex while its previous holder is still
@@ -172,7 +175,8 @@ export async function withFileLock<T>(
         process.platform === 'win32' && isNodeErrorCode(error, 'EPERM', 'EBUSY');
       if (!pendingDelete && !isNodeErrorCode(error, 'EEXIST')) throw error;
       const lockStat = await stat(mutexPath).catch(() => null);
-      if (lockStat && Date.now() - lockStat.mtimeMs > STALE_LOCK_MS) {
+      if (lockStat && Date.now() - lockStat.mtimeMs > STALE_LOCK_MS &&
+          await abandoned(mutexPath)) {
         await breakStaleLock(mutexPath, lockStat);
         continue;
       }
@@ -190,6 +194,18 @@ export async function withFileLock<T>(
   }
 }
 
+async function abandoned(path: string): Promise<boolean> {
+  const value = await readFile(path, 'utf8').catch(() => null);
+  if (value === '') return true;
+  if (!value || !/^[1-9][0-9]*$/.test(value)) return false;
+  try {
+    process.kill(Number(value), 0);
+    return false;
+  } catch (error) {
+    return isNodeErrorCode(error, 'ESRCH');
+  }
+}
+
 /**
  * Remove a stale lock without removing a live one. Moving it to a unique name
  * lets only one waiter claim it. If another waiter broke it first and a new
@@ -203,6 +219,6 @@ async function breakStaleLock(mutexPath: string, stale: Stats): Promise<void> {
     return;
   }
   const moved = await stat(claimed).catch(() => null);
-  if (moved && moved.mtimeMs !== stale.mtimeMs) await link(claimed, mutexPath).catch(() => {});
+  if (moved && (moved.ino !== stale.ino || moved.mtimeMs !== stale.mtimeMs)) await link(claimed, mutexPath).catch(() => {});
   await unlink(claimed).catch(() => {});
 }

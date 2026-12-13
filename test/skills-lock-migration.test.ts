@@ -88,3 +88,46 @@ test("concurrent writable migration cannot replace a newer entry", async () => {
     rmSync(project, { recursive: true, force: true });
   }
 });
+
+test("a slow live writer retains the Skills lock past the stale threshold", async () => {
+  const { withFileLock } = await import("../vendor/skills/src/lock/file.ts");
+  const { utimesSync } = await import("node:fs");
+  const project = tmp();
+  try {
+    const path = join(project, "skills-lock.json");
+    let entered = false;
+    let second: Promise<void> | undefined;
+    await withFileLock(path, () => Error("busy"), async () => {
+      utimesSync(path + ".lock", 1, 1);
+      second = withFileLock(path, () => Error("busy"), async () => { entered = true; });
+      await new Promise(resolve => setTimeout(resolve, 100));
+      assert.equal(entered, false);
+    });
+    await second;
+    assert.equal(entered, true);
+  } finally {
+    rmSync(project, { recursive: true, force: true });
+  }
+});
+
+test("Eve removal recognizes transformed copies but preserves edits", async () => {
+  const { removeInstalledSkills } = await import("../vendor/skills/src/commands/remove.ts");
+  const { existsSync } = await import("node:fs");
+  for (const edited of [false, true]) {
+    const cwd = tmp();
+    try {
+      const dir = join(cwd, "agent/skills/demo");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "SKILL.md"), "transformed");
+      const eveHash = await computeSkillFolderHash(dir);
+      writeFileSync(join(cwd, "skills-lock.json"), JSON.stringify({ version: 2, skills: {
+        demo: { source: "owner/repo", sourceType: "github", computedHash: "original", eveHash },
+      } }));
+      if (edited) writeFileSync(join(dir, "SKILL.md"), "my edits");
+      await removeInstalledSkills(["demo"], { cwd, global: false, targetAgents: ["eve"] });
+      assert.equal(existsSync(dir), edited);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  }
+});

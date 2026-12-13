@@ -1093,7 +1093,8 @@ async function installNewGitSkills(
   entry: LocalSkillLockEntry | SkillLockEntry,
   resolvedPaths: Iterable<string>,
   global: boolean,
-  commit: string | undefined
+  commit: string | undefined,
+  options: UpdateCheckOptions
 ): Promise<{ successCount: number; failCount: number }> {
   let successCount = 0;
   let failCount = 0;
@@ -1222,6 +1223,11 @@ async function installNewGitSkills(
       continue;
     }
     try {
+      if (!options.bypassAudit) {
+        const parsed = parseSource(entry.sourceUrl || entry.source);
+        const flagged = await findFlaggedAudits([{ parsed, skills: [skill] }]);
+        if (!(await approveFlagged([skill], flagged, options))) continue;
+      }
       // A discovery cannot retry over its own untracked files. Check the lock
       // before installing, and record the skill only after a successful copy.
       await access(global ? getSkillLockPath() : getLocalLockPath(), constants.W_OK);
@@ -1492,7 +1498,8 @@ export async function updateGlobalSkills(
           firstEntry,
           resolution.resolvedPaths.values(),
           true,
-          (await getHeadCommit(tempDir)) ?? undefined
+          (await getHeadCommit(tempDir)) ?? undefined,
+          options
         );
         successCount += added.successCount;
         failCount += added.failCount;
@@ -1990,7 +1997,8 @@ export async function updateProjectSkills(
           firstEntry,
           resolution.resolvedPaths.values(),
           false,
-          commit
+          commit,
+          options
         );
         successCount += added.successCount;
         failCount += added.failCount;
@@ -2059,29 +2067,35 @@ export async function updateProjectSkills(
               },
             ]);
       for (const { skill, skillPath, locked, computedHash } of pending) {
-        if (!(await approveFlagged([locked], flagged, options))) continue;
-        console.log(`${TEXT}Updating ${sanitizeMetadata(skill.name)}…${RESET}`);
-        const results = await installToTargets(
-          resolved,
-          [locked],
-          await placementFor(skill.entry.subagents, skill.entry.installMode)
-        );
-        const outcome = targetOutcome(results);
-        if (outcome.ok && computedHash) {
-          await addSkillToLocalLock(skill.name, {
-            ...skill.entry,
-            skillPath,
-            computedHash,
-            // Drop a stale commit when the new one cannot be read
-            commit,
-          });
+        try {
+          if (!(await approveFlagged([locked], flagged, options))) continue;
+          console.log(`${TEXT}Updating ${sanitizeMetadata(skill.name)}…${RESET}`);
+          const results = await installToTargets(
+            resolved,
+            [locked],
+            await placementFor(skill.entry.subagents, skill.entry.installMode)
+          );
+          const outcome = targetOutcome(results);
+          if (outcome.ok && computedHash) {
+            await addSkillToLocalLock(skill.name, {
+              ...skill.entry,
+              skillPath,
+              computedHash,
+              // Drop a stale commit when the new one cannot be read
+              commit,
+            });
+          }
+          if (reportInstall(skill.name, outcome)) successCount++;
+          else failCount++;
+        } catch {
+          failCount++;
+          console.log(`${DIM}✗ Failed to install or record ${sanitizeMetadata(skill.name)}${RESET}`);
         }
-        if (reportInstall(skill.name, outcome)) successCount++;
-        else failCount++;
       }
     } catch {
-      console.log(`${DIM}✗ Failed to check for deleted skills from ${source}${RESET}`);
-      if (!checked) failCount += skillsForSource.length;
+      console.log(checked ? `${DIM}✗ Failed to prepare updates${RESET}`
+        : `${DIM}✗ Failed to check for deleted skills from ${sanitizeMetadata(source)}${RESET}`);
+      failCount += checked ? 1 : skillsForSource.length;
     } finally {
       await cleanupTempDir(tempDir);
     }

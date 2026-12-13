@@ -403,14 +403,15 @@ export async function findGloballyTrackedSkills(
 async function isUnmanagedProjectDir(
   path: string,
   cwd: string,
-  entry: LocalSkillLockEntry | undefined
+  entry: LocalSkillLockEntry | undefined,
+  eve: boolean
 ): Promise<boolean> {
   const firstSegment = relative(cwd, path).split(sep)[0] ?? '';
   if (firstSegment.startsWith('.')) return false;
   if (!entry) return true;
   if (entry.sourceType === 'local' && pathsOverlap(entry.source, path)) return true;
   const hash = await computeSkillFolderHash(path).catch(() => undefined);
-  return hash !== entry.computedHash;
+  return !hash || (hash !== entry.computedHash && !(eve && hash === entry.eveHash));
 }
 
 export interface RemoveSkillResult {
@@ -509,7 +510,7 @@ export async function removeInstalledSkills(
             if (
               projectLock &&
               !stats.isSymbolicLink() &&
-              (await isUnmanagedProjectDir(pathToCleanup, cwd, projectLock[skillName]))
+              (await isUnmanagedProjectDir(pathToCleanup, cwd, projectLock[skillName], agentKey === 'eve'))
             ) {
               warn(diagnostics.SKILLS_REMOVE_UNMANAGED_DIR_KEPT({ path: pathToCleanup }));
               continue;
