@@ -502,7 +502,7 @@ export async function promptDeletions(
         matchesSkillFilter(name, options.skills)
       );
     });
-  } else if (options.prune && options.skills?.length) {
+  } else if (options.skills?.length) {
     deletedSkills = deletedSkills.filter((name) => matchesSkillFilter(name, options.skills));
   }
   if (deletedSkills.length === 0) return;
@@ -512,12 +512,12 @@ export async function promptDeletions(
     `${DIM}Warning:${RESET} The following skills from ${DIM}${source}${RESET} appear to have been deleted upstream:`
   );
   for (const s of deletedSkills) {
-    console.log(`  ${DIM}•${RESET} ${s}`);
+    console.log(`  ${DIM}•${RESET} ${sanitizeMetadata(s)}`);
   }
 
   const isNonInteractive = options.yes || !process.stdin.isTTY;
 
-  if (options.prune) {
+  const removeVerified = async () => {
     for (const name of deletedSkills) {
       const reason = await pruneSkipReason(name, isGlobal, lockSkills, currentCheckout);
       if (reason) {
@@ -532,8 +532,8 @@ export async function promptDeletions(
       console.log(`${DIM}Removing${RESET} ${sanitizeMetadata(name)}…`);
       await removeCommand([name], { yes: true, global: isGlobal, failOnAgentError: true });
     }
-    return;
-  }
+  };
+  if (options.prune) return removeVerified();
 
   if (isNonInteractive) {
     console.log(`${DIM}Skipping deletion in non-interactive mode.${RESET}`);
@@ -546,10 +546,7 @@ export async function promptDeletions(
   });
 
   if (confirmed && !p.isCancel(confirmed)) {
-    for (const s of deletedSkills) {
-      console.log(`${DIM}Removing${RESET} ${s}…`);
-      await removeCommand([s], { yes: true, global: isGlobal });
-    }
+    await removeVerified();
   } else if (!p.isCancel(confirmed) && !isGlobal && currentCheckout) {
     printPruneTip();
   }

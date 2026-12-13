@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, renameSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, renameSync, rmSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import type { AdgManifest, ComponentType, PluginSelection } from "./types.ts";
 import { copyPluginDir, ensureDir, toPosix, writeJson } from "./fsutil.ts";
@@ -118,7 +118,16 @@ export function materializePlugin(opts: MaterializePluginOptions): AdgManifest {
     if (mcp && opts.selection?.components.includes("mcp") && opts.selection.mcp) {
       filterMcpConfig(join(staging, mcp), opts.selection.mcp);
     }
-    writeJson(join(staging, ADG_MANIFEST_PATH), effectiveManifest);
+    // Only the private copy may be writable while projecting the effective manifest.
+    const manifestPath = join(staging, ADG_MANIFEST_PATH);
+    const stat = lstatSync(manifestPath, { throwIfNoEntry: false });
+    const readOnlyMode = stat?.isFile() && !(stat.mode & 0o200) ? stat.mode & 0o777 : undefined;
+    if (readOnlyMode !== undefined) chmodSync(manifestPath, readOnlyMode | 0o200);
+    try {
+      writeJson(manifestPath, effectiveManifest);
+    } finally {
+      if (readOnlyMode !== undefined) chmodSync(manifestPath, readOnlyMode);
+    }
     opts.build(staging, effectiveManifest);
 
     if (existsSync(destination)) renameSync(destination, backup);

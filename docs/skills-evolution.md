@@ -246,3 +246,73 @@ evidence requires investigation. Native registration, other agent copies
 and remote freshness are outside this view. Existing list, update and
 check commands retain their richer runtime and network behavior. No
 public SDK, store migration or implicit authorization is introduced.
+
+## Reconciliation and recovery
+
+The existing upgrade planner owns declared source policy, requested roots,
+exclusions, historical choices and effective component dependencies.
+Source history and the migration transaction retain old owners until
+successors verify. Registration planning compares agent observations with
+desired state. The native retry journal tracks activation independently.
+The offline recovery service only fills a missing canonical payload.
+
+| Evidence | Decision and owner |
+| --- | --- |
+| Matching installed hash | Keep. Never activate on a payload-only retry. |
+| Missing directory and matching backup | Preview restore. No receipt or unknown selection blocks it. |
+| New upstream revision | Existing update compares actual content and respects exclusions. |
+| Untracked, locally edited, incomplete or linked | Preserve and inspect. No automatic adoption. |
+| Rename or relocation | Resolve with source history or skill path matching. Defer ambiguity. |
+| Possible removal | Confirm absence in a complete Git tree and verify original content, modes, ownership and current lock before pruning. |
+| Incomplete scan, offline, permission or rate limit | Preserve. Retry the affected source. |
+| Runtime drift | Inspect status. Explicit sync or registration repair preserves disabled choices. |
+| Interrupted migration or native activation | Resume the domain transaction or native retry record. |
+
+A commit pins a checkout. A Git tree identifies a subtree. A v2 Skills hash
+describes portable installed content. Plugin sourceHash covers the packaged
+source, installedHash the effective selection. Do not compare across these
+schemes. The approval digest additionally binds raw receipt bytes, physical
+anchor, target, source files and modes. It is a freshness check, not a secret.
+
+```sh
+adg recover skills demo --from ./trusted-backup --dry-run --json
+adg recover skills demo --from ./trusted-backup --apply "$REVIEWED_ID"
+adg recover plugins demo --from ./complete-plugin-source --global
+```
+
+Review the path and backup before applying. A project lock alone cannot
+prove historical placement. Approving the canonical Skills path makes it
+visible to agents and existing links immediately. Copy-only, Eve, legacy
+and global Skills receipts without portable evidence are refused. Plugins
+require a known enabled selection. Recovery regenerates no projections,
+registers no runtime and edits no lock. Inspect `adg plugins status` before
+separately authorizing sync. A matching payload says nothing about activation.
+
+```mermaid
+flowchart LR
+  A[Inspect receipts and target] --> B{Verified backup and absent target}
+  B -->|No| C[Keep or preserve]
+  B -->|Yes| D[Review path and plan ID]
+  D --> E[Acquire ADG mutex and replan]
+  E --> F[Stage and verify selected bytes]
+  F --> G[Recheck approval and owner]
+  G -->|Stale| C
+  G -->|Current| H[Rename and report payload result]
+```
+
+Skills add, source-based install, remove, find, init and use now reject
+an ignored --dry-run flag before execution. Use source-free install or sync
+for supported upstream previews. Use recover for an approved backup restore.
+Removing --dry-run authorizes an actual operation. Recheck scripts first.
+
+Mutation order is ADG process-identity mutex, then the short Skills
+receipt lock at publication. Discovery and independent upstream fetches
+inside an update retain their domain concurrency. Preview takes no locks.
+Recovery is one object per approval. Stop on cancellation, retain completed
+objects and re-preview only unresolved ones. A crash before rename can leave
+empty parents or a sibling .adg-recovery-* directory. Inspect it after writers
+exit and quarantine only that identified scratch directory. A crash after
+rename is recoverable by rechecking the unchanged receipt. Other CLIs and
+direct filesystem edits do not participate in the ADG mutex. Stop external
+writers during recovery. No guarantee against malicious concurrent filesystem
+replacement is implied.

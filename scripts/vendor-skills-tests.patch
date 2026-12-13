@@ -615,3 +615,38 @@ diff --git a/tests/update.test.ts b/tests/update.test.ts
 +      vi.mocked(git.getGitTreeHash).mockResolvedValue('new-hash');
 
        const result = await updateGlobalSkills({ yes: true });
+diff --git a/tests/update.test.ts b/tests/update.test.ts
+--- a/tests/update.test.ts
++++ b/tests/update.test.ts
+@@ -15,4 +15,5 @@
+ import * as localLock from '../src/lock/local.ts';
+ import * as skillLock from '../src/lock/global.ts';
++import * as prune from '../src/commands/update/prune.ts';
+ import * as remove from '../src/commands/remove.ts';
+ import * as installer from '../src/agents/installer.ts';
+@@ -218,5 +219,13 @@
+     });
+
++    it('keeps unverified project content even after interactive consent', async () => {
++      vi.mocked(p.confirm).mockResolvedValue(true);
++      await promptDeletions('owner/repo', ['skill-b'], false, {});
++      expect(p.confirm).toHaveBeenCalled();
++      expect(remove.removeCommand).not.toHaveBeenCalled();
++    });
++
+     it('should prompt to remove deleted skill on update', async () => {
++      vi.spyOn(prune, 'pruneSkipReason').mockResolvedValueOnce(null);
+       // Mock local lock with 2 skills from same source
+       vi.mocked(localLock.readLocalLock).mockResolvedValue({
+@@ -954,9 +963,7 @@
+
+       expect(p.confirm).toHaveBeenCalled();
+-      expect(remove.removeCommand).toHaveBeenCalledWith(
+-        ['skill-b'],
+-        expect.objectContaining({ yes: true, global: true })
+-      );
++      // Global tree IDs cannot attest installed bytes, even after consent.
++      expect(remove.removeCommand).not.toHaveBeenCalled();
+     });
+
+     it('updates an exact-path global GitHub skill when fallback discovery finds a mirror', async () => {

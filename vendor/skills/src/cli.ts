@@ -300,6 +300,14 @@ async function main(): Promise<void> {
     return;
   }
 
+  // Permissive legacy parsers can ignore this flag and execute a real write.
+  if (restArgs.includes('--dry-run') &&
+      ['remove', 'rm', 'r', 'find', 'search', 'f', 's', 'init', 'use'].includes(command)) {
+    console.error('Error: --dry-run is not supported for this command.');
+    process.exitCode = 1;
+    return;
+  }
+
   switch (command) {
     case 'find':
     case 'search':
@@ -329,6 +337,12 @@ async function main(): Promise<void> {
       if ((command === 'i' || command === 'install') && addSource.length === 0) {
         if (!inAgent) showLogo();
         await runInstallFromLock(restArgs);
+        break;
+      }
+      if (restArgs.includes('--dry-run')) {
+        console.error('Error: --dry-run requires install without a source or sync.');
+        if (addOpts.json) console.log('[]');
+        process.exitCode = 1;
         break;
       }
       // JSON mode must keep stdout parseable — no logo

@@ -15,7 +15,10 @@ export class UnsupportedPluginLock extends Error {}
 
 export function readLock(file: string, telemetrySpan?: Pick<Span, "addEvent">): PluginLock {
   if (!existsSync(file)) return emptyLock();
-  const raw = JSON.parse(readFileSync(file, "utf8")) as unknown;
+  return parseLock(file, JSON.parse(readFileSync(file, "utf8")), telemetrySpan);
+}
+
+export function parseLock(file: string, raw: unknown, telemetrySpan?: Pick<Span, "addEvent">): PluginLock {
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
     throw new Error(`${file} is not a valid .plugin-lock.json`);
   }
