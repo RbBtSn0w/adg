@@ -1273,6 +1273,7 @@ async function installNewGitSkills(
           commit,
           skillPath,
           computedHash: folderHash,
+          ...await eveReceipt(results, skill.name, folderHash),
           ...(localEntry.installMode && { installMode: localEntry.installMode }),
           ...(localEntry.subagents && { subagents: localEntry.subagents }),
         });

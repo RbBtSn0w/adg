@@ -270,3 +270,69 @@ test("well-known Eve installs retain portable hashes across frozen restore", asy
     rmSync(project, { recursive: true, force: true });
   }
 });
+
+function withGitSkills(run: (project: string, url: string, add: (name: string) => void,
+  cli: (...args: string[]) => void) => void) {
+  const project = tmp(), repo = tmp();
+  try {
+    initTestGitRepo(repo);
+    const add = (name: string) => {
+      const folder = join(repo, "skills", name);
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(join(folder, "SKILL.md"), `---\nname: ${name}\ndescription: Fixture\nallowed-tools: Read\n---\nBody\n`);
+      execFileSync("git", ["-C", repo, "add", "."]);
+      execFileSync("git", ["-C", repo, "commit", "-qm", "test: fixture"]);
+    };
+    const cli = (...args: string[]) => {
+      const { result } = spawnAdg(["skills", ...args, "-y"], {
+        cwd: project, isolationRoot: join(project, "sandbox"), timeout: 30000,
+        env: { HOME: project, USERPROFILE: project, DISABLE_TELEMETRY: "1" },
+      });
+      assert.equal(result.status, 0, result.stderr + result.stdout);
+    };
+    run(project, pathToFileURL(repo).href, add, cli);
+  } finally {
+    rmSync(project, { recursive: true, force: true });
+    rmSync(repo, { recursive: true, force: true });
+  }
+}
+
+test("pinned sync only reinstalls the requested subset of a shared source", () => {
+  withGitSkills((project, source, add, cli) => {
+    add("foo");
+    add("bar");
+    const declare = (skills: string[]) => writeFileSync(join(project, "package.json"),
+      JSON.stringify({ name: "fixture", skills: [{ source, skills }] }));
+    declare(["foo", "bar"]);
+    cli("sync", "-a", "codex", "--no-frozen-lockfile");
+    const root = join(project, ".agents/skills");
+    const lock = join(project, "skills-lock.json");
+    const before = readFileSync(lock);
+    declare(["foo"]);
+    rmSync(join(root, "foo"), { recursive: true });
+    const bar = join(root, "bar/SKILL.md");
+    writeFileSync(bar, "local edits");
+    cli("sync", "-a", "codex", "--no-cleanup", "--frozen-lockfile");
+    assert.ok(existsSync(join(root, "foo/SKILL.md")));
+    assert.equal(readFileSync(bar, "utf8"), "local edits");
+    assert.deepEqual(readFileSync(lock), before);
+  });
+});
+
+test("discovered Git skills record the transformed Eve copy for removal", () => {
+  withGitSkills((project, source, add, cli) => {
+    add("foo");
+    mkdirSync(join(project, "agent/subagents/research"), { recursive: true });
+    writeFileSync(join(project, "package.json"), JSON.stringify({ dependencies: { eve: "*" } }));
+    cli("add", source, "--agent", "eve", "--subagent", "research");
+    add("bar");
+    cli("update", "-p", "--discover");
+    const folder = join(project, "agent/subagents/research/skills/bar");
+    assert.ok(existsSync(join(folder, "SKILL.md")));
+    const entry = JSON.parse(readFileSync(join(project, "skills-lock.json"), "utf8")).skills.bar;
+    assert.ok(entry.eveHash);
+    assert.notEqual(entry.eveHash, entry.computedHash);
+    cli("remove", "bar", "--agent", "eve");
+    assert.ok(!existsSync(folder));
+  });
+});

@@ -752,7 +752,9 @@ function atLockedCommits(
   request: FieldRemoteRequest,
   lock: LocalSkillLockFile
 ): FieldRemoteRequest[] {
-  const entries = Object.entries(lock.skills).filter(([, entry]) => isFromRequest(entry, request));
+  const entries = Object.entries(lock.skills).filter(([name, entry]) =>
+    requestsLockedSkill(request, name, entry)
+  );
   const allLocked = request.skills.every((selected) =>
     entries.some(([name, entry]) => selectsLockedSkill(selected, name, entry))
   );

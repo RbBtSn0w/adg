@@ -34,7 +34,7 @@
     },
     "snapshots": {
       "kind": "fix",
-      "reason": "Refresh downloaded and well-known Eve receipts. Verify frozen well-known bytes before installation, preserve well-known placement, audit discoveries, count installation failures, use installed checkout evidence, isolate remote root files, preserve transient progress and count failed sources.",
+      "reason": "Refresh discovered, downloaded and well-known Eve receipts. Verify frozen well-known bytes before installation, preserve well-known placement, audit discoveries, count installation failures, use installed checkout evidence, isolate remote root files, preserve transient progress and count failed sources.",
       "removeWhen": "Receipts, root file boundaries and progress match in add and update.",
       "tests": [
         "test/skills-folder-hash.test.ts",
@@ -74,10 +74,11 @@
     },
     "manifest": {
       "kind": "backport",
-      "reason": "Stop cleanup on malformed or escaping project manifests. Enforce frozen hashes on cached remote skills.",
+      "reason": "Stop cleanup on malformed or escaping project manifests. Enforce frozen hashes on cached remote skills. Keep pinned fetches within the current selectors.",
       "removeWhen": "Release contains upstream PR 3041 and validates cached remote bytes.",
       "tests": [
-        "test/skills-lock-migration.test.ts"
+        "test/skills-lock-migration.test.ts",
+        "test/skills-add.test.ts"
       ],
       "reference": "https://github.com/vercel-labs/skills/pull/3041"
     },
@@ -249,7 +250,7 @@
     },
     "src/commands/sync.ts": {
       "upstream": "9e18466254451e5bdbecc86f4f058c699dcde7ad9dcda2901143b089a98510e2",
-      "local": "c1a4d96f06d3cc068b0663dfab31ba13d07d9a5d8ab03e5d8c45c03eed563b56",
+      "local": "bdae231a91fc5e94345a3611199575b8931f0eea2924fc67a0a2af374c3920a6",
       "patch": "manifest"
     },
     "src/commands/update/notice.ts": {
@@ -271,7 +272,7 @@
     },
     "src/commands/update/update.ts": {
       "upstream": "436368dfdbe950e85b00e47db616f92572db89d830bb460d87f6395e70b5b8f5",
-      "local": "ba38432432bba7c0297f29a45209e5ff9ad575506a4f94c98f65457557ce1e88",
+      "local": "fa0a3a801ca1606770ae4d910ccc2c74ad23b34d948dcc98817ea43ebd0a2e77",
       "patch": "snapshots"
     },
     "src/commands/use.ts": {
