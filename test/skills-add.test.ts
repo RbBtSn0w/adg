@@ -78,7 +78,8 @@ test("frozen restore replays the locked Git revision and keeps lock bytes unchan
     };
     const run = (...args: string[]) => spawnAdg(["skills", ...args], {
       cwd: project, isolationRoot: join(project, "isolation"),
-      env: { DISABLE_TELEMETRY: "1" }, timeout: 30000,
+      // Node 23 and early 24 warn for the source runner before the CLI starts.
+      env: { DISABLE_TELEMETRY: "1", NODE_OPTIONS: "--disable-warning=ExperimentalWarning" }, timeout: 30000,
     }).result;
     publishFixture("first");
     const added = run("add", pathToFileURL(repo).href, "--quiet", "-y", "-a", "codex");
