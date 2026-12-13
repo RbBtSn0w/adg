@@ -160,3 +160,73 @@ test("Eve restore keeps locked subagents on fetch and relink without adding the 
     rmSync(repo, { recursive: true, force: true });
   }
 });
+
+test("case-only aliases survive both frozen and writable restoration", () => {
+  const project = tmp(), repo = tmp();
+  try {
+    initTestGitRepo(repo);
+    mkdirSync(join(repo, "skills/demo"), { recursive: true });
+    writeFileSync(join(repo, "skills/demo/SKILL.md"), "---\nname: Demo\ndescription: Fixture\n---\n# Demo\n");
+    execFileSync("git", ["-C", repo, "add", "."]);
+    execFileSync("git", ["-C", repo, "commit", "-qm", "test: case alias"]);
+    const run = (...args: string[]) => {
+      const { result } = spawnAdg(["skills", ...args, "--agent", "codex", "-y"], {
+        cwd: project, isolationRoot: join(project, "sandbox"), timeout: 30000,
+        env: { HOME: project, USERPROFILE: project, DISABLE_TELEMETRY: "1" },
+      });
+      assert.equal(result.status, 0, result.stderr + result.stdout);
+    };
+    run("add", pathToFileURL(repo).href, "--rename", "demo");
+    const folder = join(project, ".agents/skills/demo");
+    for (const flag of ["--frozen-lockfile", "--no-frozen-lockfile"]) {
+      rmSync(folder, { recursive: true });
+      run("install", flag);
+      const { skills } = JSON.parse(readFileSync(join(project, "skills-lock.json"), "utf8"));
+      assert.deepEqual(Object.keys(skills), ["demo"]);
+      assert.equal(skills.demo.skillName, "Demo");
+      assert.match(readFileSync(join(folder, "SKILL.md"), "utf8"), /^name: demo$/m);
+    }
+  } finally {
+    rmSync(project, { recursive: true, force: true });
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test("a downloaded Eve update refreshes transformed receipts for removal", async () => {
+  const project = tmp();
+  try {
+    const url = "https://downloads.example.com/demo/SKILL.md";
+    const mock = join(project, "download.mjs");
+    writeFileSync(mock, `
+      globalThis.fetch = async url => String(url) === ${JSON.stringify(url)}
+        ? new Response("---\\nname: demo\\ndescription: Fixture\\nallowed-tools: Read\\n---\\nUpdated\\n")
+        : new Response(null, { status: 404 });
+    `);
+    const folder = join(project, "agent/skills/demo");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "SKILL.md"), "---\nname: demo\ndescription: Fixture\n---\nprevious");
+    writeFileSync(join(project, "package.json"), JSON.stringify({ dependencies: { eve: "*" } }));
+    const lock = join(project, "skills-lock.json");
+    writeFileSync(lock, JSON.stringify({ version: 2, skills: { demo: {
+      source: url, sourceUrl: url, sourceType: "download", subagents: [""], installMode: "copy", computedHash: "old", eveHash: "previous",
+    } } }));
+    const run = (...args: string[]) => {
+      const { result } = spawnAdg(["skills", ...args], {
+        cwd: project, isolationRoot: join(project, "sandbox"), timeout: 30000,
+        env: { HOME: project, USERPROFILE: project, DISABLE_TELEMETRY: "1",
+          NODE_OPTIONS: "--import=" + pathToFileURL(mock).href },
+      });
+      assert.equal(result.status, 0, result.stderr + result.stdout);
+    };
+    run("update", "-p", "-y");
+    assert.match(readFileSync(join(folder, "SKILL.md"), "utf8"), /Updated/);
+    const { computeSkillFolderHash } = await import("../vendor/skills/src/skills/hash.ts");
+    const entry = JSON.parse(readFileSync(lock, "utf8")).skills.demo;
+    assert.equal(entry.eveHash, await computeSkillFolderHash(folder));
+    assert.notEqual(entry.eveHash, entry.computedHash);
+    run("remove", "demo", "--agent", "eve", "-y");
+    assert.equal(existsSync(folder), false);
+  } finally {
+    rmSync(project, { recursive: true, force: true });
+  }
+});

@@ -34,7 +34,7 @@
     },
     "snapshots": {
       "kind": "fix",
-      "reason": "Verify frozen well-known bytes before installation, preserve well-known placement, audit discoveries, count installation failures, use installed checkout evidence, isolate remote root files, preserve transient progress and count failed sources.",
+      "reason": "Refresh downloaded Eve receipts. Verify frozen well-known bytes before installation, preserve well-known placement, audit discoveries, count installation failures, use installed checkout evidence, isolate remote root files, preserve transient progress and count failed sources.",
       "removeWhen": "Receipts, root file boundaries and progress match in add and update.",
       "tests": [
         "test/skills-folder-hash.test.ts",
@@ -45,7 +45,7 @@
     },
     "restore": {
       "kind": "compatibility",
-      "reason": "Preserve Eve placements, restore file URL commits and locked subpaths, pin public hosts and require explicit public visibility.",
+      "reason": "Preserve case-only aliases and Eve placements, restore file URL commits and locked subpaths, pin public hosts and require explicit public visibility.",
       "removeWhen": "Upstream restores local mirrors and rejects unknown visibility.",
       "tests": [
         "test/skills-add.test.ts",
@@ -230,7 +230,7 @@
     },
     "src/commands/install.ts": {
       "upstream": "64e12c4fb82b1e5fca4b15915064a26ddd520af0009ae3630fe9e3c9bea2fcbc",
-      "local": "0a88eb831ae695029ffe0ff9714b20676ed69e7dfe255dd95db035d0253bcc64",
+      "local": "cc74ab8d4f103bc1f3dd3e7dd5d8550f7f1156699c50d4f669248cd353160f85",
       "patch": "restore"
     },
     "src/commands/list.ts": {
@@ -271,7 +271,7 @@
     },
     "src/commands/update/update.ts": {
       "upstream": "436368dfdbe950e85b00e47db616f92572db89d830bb460d87f6395e70b5b8f5",
-      "local": "af223f3f148b64ee30460e0e558c51382a24627b217940a0ead220977bff8e99",
+      "local": "ba38432432bba7c0297f29a45209e5ff9ad575506a4f94c98f65457557ce1e88",
       "patch": "snapshots"
     },
     "src/commands/use.ts": {

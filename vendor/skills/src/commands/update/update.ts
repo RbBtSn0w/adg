@@ -860,7 +860,7 @@ async function processDownloadUpdates(
   items: DownloadUpdateItem[],
   isGlobal: boolean,
   options: UpdateCheckOptions,
-  record: (item: DownloadUpdateItem, skillPath: string, hash: string) => Promise<void>
+  record: (item: DownloadUpdateItem, skillPath: string, hash: string, results: TargetInstallResult[]) => Promise<void>
 ): Promise<{ successCount: number; failCount: number; upToDateCount: number }> {
   let successCount = 0;
   let failCount = 0;
@@ -916,7 +916,7 @@ async function processDownloadUpdates(
         );
         const outcome = targetOutcome(results);
         if (outcome.ok) {
-          await record(item, downloadSkillPath(source.resolved.rootDir!, skill.path), hash);
+          await record(item, downloadSkillPath(source.resolved.rootDir!, skill.path), hash, results);
         }
         if (reportInstall(item.name, outcome)) successCount++;
         else failCount++;
@@ -1902,8 +1902,14 @@ export async function updateProjectSkills(
     downloadItems,
     false,
     options,
-    (item, skillPath, computedHash) =>
-      addSkillToLocalLock(item.name, { ...entryOf.get(item.name)!, skillPath, computedHash })
+    async (item, skillPath, computedHash, results) =>
+      addSkillToLocalLock(item.name, {
+        ...entryOf.get(item.name)!,
+        skillPath,
+        computedHash,
+        eveHash: undefined,
+        ...await eveReceipt(results, item.name, computedHash),
+      })
   );
   successCount += downloads.successCount;
   failCount += downloads.failCount;

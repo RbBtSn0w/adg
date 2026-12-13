@@ -251,7 +251,7 @@ export async function runInstallFromLock(args: string[]): Promise<void> {
           select: async (found: Skill[]) =>
             found.flatMap((skill) =>
               (installNames.get(skill.name.toLowerCase()) ?? [skill.name]).map((name) =>
-                name.toLowerCase() === skill.name.toLowerCase() ? skill : renameSkill(skill, name)
+                renameSkill(skill, name)
               )
             ),
         }),
