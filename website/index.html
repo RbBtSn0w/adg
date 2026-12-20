@@ -82,7 +82,7 @@ note: name-level only; content drift isn't shown — run `adg plugins sync` if u
 </code></pre>
           <p>Both registrations were verified. These name-level checks do not establish content equality, model execution, or discovery in a new session. Antigravity was not part of the capture.</p>
         </details>
-        <ol class="workflow-steps"><li><strong>Add</strong> just the skill you want with <code>--only</code>.</li><li><strong>Connect</strong> the same managed plugin to another agent.</li><li><strong>Check</strong> registration in both runtimes.</li></ol>
+        <ol class="workflow-steps"><li><strong>Add</strong> just the skill you want with <code>--only skills --skill brainstorming</code>.</li><li><strong>Connect</strong> the same managed plugin to another agent.</li><li><strong>Check</strong> registration in both runtimes.</li></ol>
         <p class="fine-print">Registration is a useful checkpoint. To confirm skill discovery, start a new agent session; this demo does not show a model executing the skill. Antigravity is supported separately (Preview) and is not part of this recording.</p>
       </section>
       <section class="section shell" id="runtimes" aria-labelledby="runtimes-title">
@@ -102,13 +102,13 @@ note: name-level only; content drift isn't shown — run `adg plugins sync` if u
                 <th scope="row">Codex (OpenAI)</th>
                 <td><span class="tier-badge tier-ga">GA</span></td>
                 <td>Native CLI registration (<code>codex plugin</code>)</td>
-                <td><code>skills</code>, <code>agents</code>, <code>commands</code>, <code>hooks</code>, <code>mcp</code>, <code>apps</code> · Verified in live demo capture</td>
+                <td><code>skills</code>, <code>hooks</code>, <code>mcp</code> · Verified in live demo capture</td>
               </tr>
               <tr>
                 <th scope="row">Claude Code (Anthropic)</th>
                 <td><span class="tier-badge tier-ga">GA</span></td>
                 <td>Native CLI registration (<code>claude plugin</code>)</td>
-                <td><code>skills</code>, <code>agents</code>, <code>commands</code>, <code>hooks</code>, <code>mcp</code>, <code>apps</code> · Verified in live demo capture</td>
+                <td><code>skills</code>, <code>hooks</code>, <code>mcp</code> · Verified in live demo capture</td>
               </tr>
               <tr>
                 <th scope="row">Antigravity</th>
@@ -125,7 +125,7 @@ note: name-level only; content drift isn't shown — run `adg plugins sync` if u
         <div class="section-intro"><p class="eyebrow">For the agents you already use</p><h2 id="why-title">Less repeated setup.<br>More visible state.</h2></div>
         <div class="feature-grid">
           <article class="feature-card"><span class="feature-number">01 / COMPATIBILITY</span><h3>Keep your existing<br>plugin sources.</h3><p>ADG imports Claude and Codex plugin manifests, or discovers a standard skills layout. You do not need to rewrite the upstream repository.</p><a href="https://github.com/RbBtSn0w/adg#works-with-existing-ecosystems">See supported source layouts <span aria-hidden="true">↗</span></a></article>
-          <article class="feature-card"><span class="feature-number">02 / CHOICE</span><h3>Cherry-pick components.<br>Skip context bloat.</h3><p>Select individual skills with <code>--only</code> without enabling a source's hooks or MCP servers. Use a project store for one repo, or a global store across projects.</p><a href="https://github.com/RbBtSn0w/adg/blob/main/docs/cli-reference.md#default-plugin-layout">Understand installation choices <span aria-hidden="true">↗</span></a></article>
+          <article class="feature-card"><span class="feature-number">02 / CHOICE</span><h3>Cherry-pick components.<br>Skip context bloat.</h3><p>Select individual skills with <code>--only skills --skill brainstorming</code> without enabling a source's hooks or MCP servers. Use a project store for one repo, or a global store across projects.</p><a href="https://github.com/RbBtSn0w/adg/blob/main/docs/cli-reference.md#default-plugin-layout">Understand installation choices <span aria-hidden="true">↗</span></a></article>
           <article class="feature-card"><span class="feature-number">03 / TRACEABILITY</span><h3>One lockfile.<br>Auditable state.</h3><p><code>.plugin-lock.json</code> records sources, versions, and sha256 hashes. Status compares the managed store with native plugin state; <code>adg skills</code> remains available as a vendored compatibility layer.</p><a href="https://github.com/RbBtSn0w/adg/blob/main/docs/plugin-upgrade-migrations.md">Read update and recovery behavior <span aria-hidden="true">↗</span></a></article>
         </div>
       </section>
@@ -154,7 +154,7 @@ npx @rbbtsn0w/adg plugins status --target claude --project</code></pre><p>Instal
         <details><summary>Does my plugin repository need a new manifest?</summary><p>Existing Claude and Codex plugin manifests can be imported. A manifest-free source can use standard skills, hooks, and MCP locations. Multi-plugin repositories have additional discovery requirements; see the <a href="https://github.com/RbBtSn0w/adg/blob/main/docs/cli-reference.md#default-plugin-layout">source layout guide</a>.</p></details>
         <details><summary>What does project scope mean?</summary><p>The managed store belongs to the current project. Agent CLIs may also maintain their own registries and caches. Use <code>--project</code> on every command for that store; use <code>--global</code> consistently for a shared store. Project scope is not a security sandbox for plugin code.</p></details>
         <details><summary>How do updates and state checks work?</summary><p>Run <code>adg plugins update --project</code> to refresh a project store, then inspect each runtime with <code>status</code>. Status checks names and registration, not skill content or execution. Read the <a href="https://github.com/RbBtSn0w/adg/blob/main/docs/plugin-upgrade-migrations.md">update and recovery guide</a> for selection, disabled-state, and repair behavior.</p></details>
-        <details><summary>Does ADG collect telemetry?</summary><p>By default, ADG sends anonymous OpenTelemetry command shape only (domain, verb, exit status, and duration) to a maintainer-run gateway—never literal argument values, plugin names, repositories, or file paths. An explicit first-run terminal notice informs you when telemetry is active. Set <code>DO_NOT_TRACK=1</code>, <code>DISABLE_TELEMETRY=1</code>, or <code>OTEL_SDK_DISABLED=true</code> for zero-egress opt-out. See the <a href="https://github.com/RbBtSn0w/adg#telemetry">full disclosure</a>. This static site adds no analytics script.</p></details>
+        <details><summary>Does ADG collect telemetry?</summary><p>By default, ADG sends anonymous OpenTelemetry command shape only (domain, verb, exit status, and duration; plus a 3rd structural subcommand for <code>query</code> and <code>plugins marketplace</code>/<code>cache</code>) to a maintainer-run gateway—never literal argument values, plugin names, repositories, or file paths. An explicit first-run terminal notice informs you when telemetry is active. Set <code>DO_NOT_TRACK=1</code>, <code>DISABLE_TELEMETRY=1</code>, or <code>OTEL_SDK_DISABLED=true</code> to opt out of telemetry export (non-telemetry network operations such as git clones, update checks, and <code>skills add</code> audit lookups remain governed by the commands you run). See the <a href="https://github.com/RbBtSn0w/adg#telemetry">full disclosure</a>. This static site adds no analytics script.</p></details>
         <details><summary>How can I report a first-try problem?</summary><p>Share the ADG and agent versions, operating system, command with private values removed, chosen scope, and expected versus observed result in a <a href="https://github.com/RbBtSn0w/adg/issues">GitHub issue</a>. Remove tokens, usernames, private paths, repository names, and credentials before posting. Successful first tries are useful feedback too.</p></details>
       </section>
       <section class="final-cta shell"><p class="eyebrow">Keep your setup understandable</p><h2>One plugin lockfile.<br><em>Every coding agent.</em></h2><a class="button button-primary" href="#start">Start with one skill <span aria-hidden="true">↑</span></a></section>

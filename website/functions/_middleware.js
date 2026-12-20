@@ -109,7 +109,7 @@ export function extractRefererHost(request, requestUrl) {
  */
 function extractCountry(request) {
   const country = request?.cf?.country;
-  if (typeof country === "string" && COUNTRY_RE.test(country)) {
+  if (typeof country === "string" && COUNTRY_RE.test(country) && country !== "XX") {
     return country;
   }
   return "unknown";

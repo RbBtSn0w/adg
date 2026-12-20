@@ -4,6 +4,7 @@ import type { Span } from "@opentelemetry/api";
 import { queryConfig } from "./config.ts";
 import { operations, query, type Request, type Context } from "../application/query.ts";
 import { commandOutcome } from "../command-outcome.ts";
+import { maybeShowTelemetryNotice } from "../telemetry.ts";
 
 export async function runQuery(args: string[], span: Span) {
   const usage = "adg query <plugins|skills> <list|discover|check|search|inspect|resolve> [name] [--target <agent|none>] [--global|--project] [--json|--quiet|--verbose]";
@@ -35,6 +36,7 @@ export async function runQuery(args: string[], span: Span) {
   });
   if (!config) return commandOutcome("failure", "user");
   const { format, target } = config.values;
+  maybeShowTelemetryNotice({ argv: args, suppress: format === "quiet" || format === "json" });
   const request: Request = { domain, operation, term, target: target === "none" ? undefined : target };
   const data = await query(ctx, request);
   if (format === "json") console.log(JSON.stringify(data));

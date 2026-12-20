@@ -94,7 +94,7 @@ Requested plugins/components: <SPECIFIC_SKILLS_OR_PLUGINS>
 
 | Runtime | Status | Integration | Supported components | Verification |
 |---|---|---|---|---|
-| **Codex (OpenAI)** | **GA** | Native CLI registration (`codex plugin`) | `skills`, `agents`, `commands`, `hooks`, `mcp`, `apps` | Verified in live demo capture (`Recorded with ADG 1.0.2`) |
+| **Codex (OpenAI)** | **GA** | Native CLI registration (`codex plugin`) | `skills`, `hooks`, `mcp` | Verified in live demo capture (`Recorded with ADG 1.0.2`) |
 | **Claude Code (Anthropic)** | **GA** | Native CLI registration (`claude plugin`) | `skills`, `agents`, `commands`, `hooks`, `mcp`, `apps` | Verified in live demo capture (`Recorded with ADG 1.0.2`) |
 | **Antigravity** | **Preview** | Directory projection (`<ws>/.agents/plugins/<name>` / `~/.gemini/config/plugins/<name>`, no native CLI/marketplace) | `skills`, `agents`, `commands`, `hooks`, `mcp` (no `apps`) | 52 automated unit/integration tests; excluded from live CLI demo capture |
 
@@ -139,16 +139,17 @@ ADG collects **anonymous command shape** telemetry by default (domain, verb,
 exit status, and duration) via OpenTelemetry to a maintainer-run Cloudflare
 Workers gateway (`https://telemetry-gateway.hamiltonsnow.workers.dev/v1/traces`).
 [`sanitizeArgs`](src/telemetry.ts) keeps only the top two command positions
-after `adg` (e.g. `adg plugins add [VALUE] [FLAG]`) and redacts all literal
-argument values — plugin names, repositories, file paths, and flags — before
-export. An explicit first-run terminal notice informs you when telemetry is
-active.
+after `adg` — plus a third structural subcommand position for `query` and
+`plugins marketplace` / `plugins cache` (e.g. `adg plugins add [VALUE] [FLAG]`,
+`adg plugins marketplace list`) — and redacts all literal argument values,
+plugin names, repositories, file paths, and flags before export. An explicit
+first-run terminal notice informs you when telemetry is active.
 
 Dev and PR-preview builds (`-dev.*` / `+local`) route to the development
 gateway; `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` / `OTEL_EXPORTER_OTLP_ENDPOINT`
 override either default.
 
-For **zero-egress opt-out**, set any of:
+To **opt out of telemetry**, set any of:
 
 ```bash
 export DO_NOT_TRACK=1
@@ -156,7 +157,10 @@ export DISABLE_TELEMETRY=1
 export OTEL_SDK_DISABLED=true
 ```
 
-See [src/telemetry.ts](src/telemetry.ts) for the exact span schema and
+These settings disable OpenTelemetry export. Normal CLI operations that need the
+network (such as git clones, stale update checks against the npm registry, or
+`adg skills add` security audit lookups) still perform their requested network
+requests. See [src/telemetry.ts](src/telemetry.ts) for the exact span schema and
 sanitization implementation.
 
 ## Contributing

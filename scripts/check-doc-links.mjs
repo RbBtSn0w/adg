@@ -40,7 +40,7 @@ const versionFailures = [];
 if (!captureVersion) {
   versionFailures.push("docs/marketing/capture.json: missing string productVersion");
 } else {
-  const expectedPhrase = `Recorded with ADG ${captureVersion}`;
+  const labelPattern = /Recorded with ADG ([^\s<)"'`\]]+)/g;
   const versionTargets = [
     "README.md",
     "website/index.html",
@@ -48,10 +48,20 @@ if (!captureVersion) {
   ];
   for (const relPath of versionTargets) {
     const text = readFileSync(join(root, relPath), "utf8");
-    if (!text.includes(expectedPhrase)) {
+    const matches = [...text.matchAll(labelPattern)];
+    if (matches.length === 0) {
       versionFailures.push(
-        `${relPath}: missing demo capture version label "${expectedPhrase}" (from docs/marketing/capture.json productVersion)`
+        `${relPath}: missing demo capture version label "Recorded with ADG ${captureVersion}" (from docs/marketing/capture.json productVersion)`
       );
+      continue;
+    }
+    for (const match of matches) {
+      const foundVersion = match[1].replace(/[.,;:!?]+$/, "");
+      if (foundVersion !== captureVersion) {
+        versionFailures.push(
+          `${relPath}: found demo capture version label "Recorded with ADG ${foundVersion}", expected "${captureVersion}" (from docs/marketing/capture.json productVersion)`
+        );
+      }
     }
   }
 }

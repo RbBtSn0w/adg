@@ -209,6 +209,13 @@ test("strips query strings, cookies, IP addresses, User-Agent, and Referer paths
   ]) {
     assert.ok(!serialized.includes(forbidden), `data point must not contain PII/secret: ${forbidden}`);
   }
+  assert.equal(
+    middleware.buildAnalyticsDataPoint(
+      makeRequest("https://adg.rbbtsn0w.me/", { cf: { country: "XX" } }),
+      new Response("ok", { status: 200 }),
+    )?.blobs[3],
+    "unknown",
+  );
 });
 
 test("normalizes same-origin, IP-literal, invalid, and non-HTTP Referer headers", () => {

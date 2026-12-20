@@ -270,7 +270,9 @@ async function main(argv: string[]): Promise<number | void> {
       // socket so it cannot delay process exit).
       const currentVersion = getVersion();
       span.setAttribute("cli.version", currentVersion);
-      maybeShowTelemetryNotice({ argv });
+      if (domain !== "query") {
+        maybeShowTelemetryNotice({ argv });
+      }
       if (domain !== "config" && domain !== "recover" && domain !== "query" && domain !== "update" && !(domain === "skills" && rest.some(arg => ["-q", "--quiet", "--json"].includes(arg)))) {
         const latestVersion = checkForUpdate(currentVersion);
         if (latestVersion) process.stderr.write(formatUpdateNotice(currentVersion, latestVersion));

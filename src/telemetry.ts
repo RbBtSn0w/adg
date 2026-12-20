@@ -218,6 +218,7 @@ export interface TelemetryNoticeOptions {
   env?: NodeJS.ProcessEnv;
   argv?: readonly string[];
   isTTY?: boolean;
+  suppress?: boolean;
   write?: (text: string) => void;
 }
 
@@ -230,6 +231,7 @@ export interface TelemetryNoticeOptions {
 export function maybeShowTelemetryNotice(options: TelemetryNoticeOptions = {}): boolean {
   const env = options.env ?? process.env;
   const argv = options.argv ?? [];
+  if (options.suppress) return false;
   if (!defaultTelemetryConfig(env).enabled) return false;
   if (argv.some((arg) => arg === "--json" || arg === "--quiet" || arg === "-q")) return false;
   const isTTY = options.isTTY ?? (Boolean(process.stderr.isTTY) || env.ADG_TELEMETRY_NOTICE_FORCE === "1");

@@ -241,4 +241,23 @@ test("CLI first-run telemetry notice prints once when enabled and is suppressed 
     assert.doesNotMatch(optOutRun.result.stderr, /anonymous command-shape telemetry/i);
     assert.equal(existsSync(telemetryNoticePath({ XDG_STATE_HOME: optOutState })), false);
   }
+
+  // 5. Resolved query format (e.g. ADG_QUERY_FORMAT=quiet/json) suppresses notice and marker.
+  for (const queryFormat of ["quiet", "json"] as const) {
+    const queryState = join(root, `state-query-${queryFormat}`);
+    const queryRun = spawnAdg(["query", "plugins", "list"], {
+      isolationRoot: root,
+      cwd: root,
+      timeout: 10_000,
+      env: {
+        ...baseTelemetryEnv(queryState, collector.endpoint),
+        ADG_TELEMETRY_NOTICE_FORCE: "1",
+        ADG_QUERY_FORMAT: queryFormat,
+      },
+    });
+    assert.ifError(queryRun.result.error);
+    assert.equal(queryRun.result.status, 0, queryRun.result.stderr);
+    assert.doesNotMatch(queryRun.result.stderr, /anonymous command-shape telemetry/i);
+    assert.equal(existsSync(telemetryNoticePath({ XDG_STATE_HOME: queryState })), false);
+  }
 });
