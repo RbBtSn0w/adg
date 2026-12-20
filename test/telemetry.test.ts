@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
@@ -17,18 +17,30 @@ import { lockPath } from "../src/paths.ts";
 import {
   ADG_SAFE_POSITIONALS,
   defaultTelemetryConfig,
+  formatTelemetryNotice,
+  maybeShowTelemetryNotice,
   normalizeTraceEndpoint,
   releaseChannel,
   recordTelemetryEvent,
   sanitizePath,
   sanitizeArgs,
+  telemetryNoticePath,
   withoutAmbientOtlpHeaders,
 } from "../src/telemetry.ts";
 import { ADG_SCHEMA_VERSION } from "../src/types.ts";
 import { migrateLayout } from "../src/commands/migrate.ts";
 import { installPlugin } from "../src/commands/install.ts";
 import { defaultGitRunner, gitErrorType, runGit } from "../src/sources.ts";
-import { PLUGIN_ALIASES, PLUGIN_COMMANDS } from "../src/cli/index.ts";
+import {
+  CACHE_SUBCOMMANDS,
+  MARKETPLACE_SUBCOMMANDS,
+  PLUGIN_ALIASES,
+  PLUGIN_COMMANDS,
+  SKILLS_OPERATIONS,
+  TOP_LEVEL_DOMAINS,
+} from "../src/cli/index.ts";
+import { CONFIG_COMMANDS } from "../src/cli/config.ts";
+import { operations as QUERY_OPERATIONS } from "../src/application/query.ts";
 import { writeUpdateCache } from "../src/update-check.ts";
 import { tmp } from "./helpers.ts";
 import { spawnAdg } from "./sandbox-helpers.mjs";
@@ -722,15 +734,126 @@ test("sanitizeArgs preserves safe subcommands after option values", () => {
   );
 });
 
-// Regression guard for the drift the issue describes: `sanitizeArgs`'s allowlist
-// is a hand-maintained copy of the `plugins` command surface, so a new verb or
-// alias added to `PLUGIN_COMMANDS`/`PLUGIN_ALIASES` without updating the
-// allowlist would silently get recorded as `[VALUE]` instead of its name.
-test("every PLUGIN_COMMANDS key and PLUGIN_ALIASES entry is in the sanitizeArgs allowlist", () => {
+// Regression guard: `sanitizeArgs`'s allowlist is a hand-maintained copy of the
+// CLI command surface, so any new domain, verb, alias, or safe subcommand added
+// without updating `ADG_SAFE_POSITIONALS` would silently redact to `[VALUE]`.
+test("every top-level domain, command, alias, and safe subcommand is in the sanitizeArgs allowlist", () => {
+  const missingDomains = TOP_LEVEL_DOMAINS.filter((domain) => !ADG_SAFE_POSITIONALS.has(domain));
   const missingCommands = Object.keys(PLUGIN_COMMANDS).filter((verb) => !ADG_SAFE_POSITIONALS.has(verb));
   const missingAliases = Object.keys(PLUGIN_ALIASES).filter((alias) => !ADG_SAFE_POSITIONALS.has(alias));
+  const missingMarketplace = MARKETPLACE_SUBCOMMANDS.filter((sub) => !ADG_SAFE_POSITIONALS.has(sub));
+  const missingCache = CACHE_SUBCOMMANDS.filter((sub) => !ADG_SAFE_POSITIONALS.has(sub));
+  const missingConfig = CONFIG_COMMANDS.filter((sub) => !ADG_SAFE_POSITIONALS.has(sub));
+  const missingQuery = QUERY_OPERATIONS.filter((op) => !ADG_SAFE_POSITIONALS.has(op));
+  const missingSkills = [...SKILLS_OPERATIONS].filter((op) => !ADG_SAFE_POSITIONALS.has(op));
+  assert.deepEqual(missingDomains, [], "add these domains to ADG_SAFE_POSITIONALS in src/telemetry.ts");
   assert.deepEqual(missingCommands, [], "add these verbs to ADG_SAFE_POSITIONALS in src/telemetry.ts");
   assert.deepEqual(missingAliases, [], "add these aliases to ADG_SAFE_POSITIONALS in src/telemetry.ts");
+  assert.deepEqual(missingMarketplace, [], "add these marketplace subcommands to ADG_SAFE_POSITIONALS in src/telemetry.ts");
+  assert.deepEqual(missingCache, [], "add these cache subcommands to ADG_SAFE_POSITIONALS in src/telemetry.ts");
+  assert.deepEqual(missingConfig, [], "add these config subcommands to ADG_SAFE_POSITIONALS in src/telemetry.ts");
+  assert.deepEqual(missingQuery, [], "add these query operations to ADG_SAFE_POSITIONALS in src/telemetry.ts");
+  assert.deepEqual(missingSkills, [], "add these skills operations to ADG_SAFE_POSITIONALS in src/telemetry.ts");
+});
+
+test("sanitizeArgs preserves safe command skeletons across all top-level domains while redacting user values", () => {
+  assert.deepEqual(
+    sanitizeArgs(["adg", "config", "explain", "--json"]),
+    ["adg", "config", "explain", "[FLAG]"],
+  );
+  assert.deepEqual(
+    sanitizeArgs(["adg", "query", "plugins", "inspect", "private-plugin", "--global"]),
+    ["adg", "query", "plugins", "inspect", "[VALUE]", "[FLAG]"],
+  );
+  assert.deepEqual(
+    sanitizeArgs(["adg", "query", "skills", "check", "--project"]),
+    ["adg", "query", "skills", "check", "[FLAG]"],
+  );
+  assert.deepEqual(
+    sanitizeArgs(["adg", "recover", "plugins", "list", "--from", "/Users/snow/backup"]),
+    ["adg", "recover", "plugins", "[VALUE]", "[FLAG]", "[VALUE]"],
+  );
+  assert.deepEqual(
+    sanitizeArgs(["adg", "plugins", "marketplace", "remove", "owner/private-repo"]),
+    ["adg", "plugins", "marketplace", "remove", "[VALUE]"],
+  );
+  assert.deepEqual(
+    sanitizeArgs(["adg", "plugins", "cache", "clean", "--force"]),
+    ["adg", "plugins", "cache", "clean", "[FLAG]"],
+  );
+  assert.deepEqual(
+    sanitizeArgs(["adg", "plugins", "add", "list", "--global"]),
+    ["adg", "plugins", "add", "[VALUE]", "[FLAG]"],
+  );
+  assert.deepEqual(
+    sanitizeArgs(["adg", "skills", "find", "secret-query"]),
+    ["adg", "skills", "find", "[VALUE]"],
+  );
+  assert.deepEqual(
+    sanitizeArgs(["adg", "update", "--dry-run"]),
+    ["adg", "update", "[FLAG]"],
+  );
+});
+
+test("maybeShowTelemetryNotice prints once on interactive first run and respects opt-outs and flags", (t) => {
+  const root = tmp();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const stateHome = join(root, "state");
+  const baseEnv: NodeJS.ProcessEnv = { XDG_STATE_HOME: stateHome };
+
+  // Suppressed when stderr is not a TTY
+  let output = "";
+  assert.equal(
+    maybeShowTelemetryNotice({ env: baseEnv, argv: ["plugins", "list"], isTTY: false, write: (s) => { output += s; } }),
+    false,
+  );
+  assert.equal(output, "");
+  assert.equal(existsSync(telemetryNoticePath(baseEnv)), false);
+
+  // Suppressed when --json or --quiet/-q is passed
+  for (const argv of [["plugins", "list", "--json"], ["query", "plugins", "list", "--quiet"], ["query", "plugins", "list", "-q"]]) {
+    assert.equal(
+      maybeShowTelemetryNotice({ env: baseEnv, argv, isTTY: true, write: (s) => { output += s; } }),
+      false,
+    );
+  }
+  assert.equal(output, "");
+  assert.equal(existsSync(telemetryNoticePath(baseEnv)), false);
+
+  // Suppressed when telemetry is disabled
+  for (const disableEnv of [
+    { ...baseEnv, DO_NOT_TRACK: "1" },
+    { ...baseEnv, DISABLE_TELEMETRY: "1" },
+    { ...baseEnv, OTEL_SDK_DISABLED: "true" },
+    { ...baseEnv, NODE_TEST_CONTEXT: "child-v8" },
+  ]) {
+    assert.equal(
+      maybeShowTelemetryNotice({ env: disableEnv, argv: ["plugins", "list"], isTTY: true, write: (s) => { output += s; } }),
+      false,
+    );
+  }
+  assert.equal(output, "");
+  assert.equal(existsSync(telemetryNoticePath(baseEnv)), false);
+
+  // Printed once on first interactive enabled run and marker file created
+  assert.equal(
+    maybeShowTelemetryNotice({ env: baseEnv, argv: ["plugins", "list"], isTTY: true, write: (s) => { output += s; } }),
+    true,
+  );
+  assert.equal(output, formatTelemetryNotice());
+  assert.match(output, /anonymous command-shape telemetry/i);
+  assert.match(output, /DO_NOT_TRACK=1/);
+  assert.match(output, /DISABLE_TELEMETRY=1/);
+  assert.match(output, /OTEL_SDK_DISABLED=true/);
+  assert.equal(existsSync(telemetryNoticePath(baseEnv)), true);
+
+  // Suppressed on second run
+  let secondOutput = "";
+  assert.equal(
+    maybeShowTelemetryNotice({ env: baseEnv, argv: ["plugins", "list"], isTTY: true, write: (s) => { secondOutput += s; } }),
+    false,
+  );
+  assert.equal(secondOutput, "");
 });
 
 test("OTLPTraceExporter sends protobuf serialized payloads with application/x-protobuf content type", async () => {

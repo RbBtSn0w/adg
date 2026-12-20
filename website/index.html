@@ -3,23 +3,23 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="Manage AI agent plugins and skills across Codex, Claude Code, and Antigravity. Add a source, connect your agents, and inspect their state with ADG.">
+    <meta name="description" content="ADG is a cross-agent plugin control plane. One plugin lockfile for Claude Code, Codex, and Antigravity—cherry-pick skills once and sync across every coding agent.">
     <meta name="theme-color" content="#0b0f14">
     <link rel="canonical" href="https://adg.rbbtsn0w.me/">
-    <meta property="og:title" content="ADG — One source. Multiple agents.">
-    <meta property="og:description" content="Manage plugins and skills across Codex, Claude Code, and Antigravity from one CLI. See the real workflow, then try one skill.">
+    <meta property="og:title" content="ADG — Cross-Agent Plugin Control Plane">
+    <meta property="og:description" content="One plugin lockfile. Every coding agent. Cherry-pick skills once and sync across Claude Code, Codex, and Antigravity.">
     <meta property="og:type" content="website">
     <meta property="og:url" content="https://adg.rbbtsn0w.me/">
     <meta property="og:image" content="https://adg.rbbtsn0w.me/assets/social-preview.png">
     <meta property="og:image:width" content="1280">
     <meta property="og:image:height" content="640">
-    <meta property="og:image:alt" content="ADG: one managed plugin source connects to Codex, Claude Code, and Antigravity.">
+    <meta property="og:image:alt" content="ADG: one plugin lockfile connects to Codex, Claude Code, and Antigravity.">
     <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="ADG — One source. Multiple agents.">
-    <meta name="twitter:description" content="Manage AI agent plugins and skills across the runtimes you use. Watch the real workflow and try one skill.">
+    <meta name="twitter:title" content="ADG — Cross-Agent Plugin Control Plane">
+    <meta name="twitter:description" content="One plugin lockfile. Every coding agent. Cherry-pick skills once and sync across Claude Code, Codex, and Antigravity.">
     <meta name="twitter:image" content="https://adg.rbbtsn0w.me/assets/social-preview.png">
-    <meta name="twitter:image:alt" content="ADG: one managed plugin source connects to Codex, Claude Code, and Antigravity.">
-    <title>ADG — Manage AI agent plugins and skills</title>
+    <meta name="twitter:image:alt" content="ADG: one plugin lockfile connects to Codex, Claude Code, and Antigravity.">
+    <title>ADG — Sync AI Coding Skills &amp; Plugins Across Claude Code, Codex &amp; Antigravity</title>
     <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="styles.css">
   </head>
@@ -27,22 +27,22 @@
     <a class="skip-link" href="#main">Skip to content</a>
     <header class="site-header shell">
       <a class="brand" href="#main" aria-label="ADG home"><span class="brand-mark" aria-hidden="true">A</span> ADG</a>
-      <nav aria-label="Primary navigation"><a href="#workflow">Workflow</a><a href="#start">Quick start</a><a href="https://github.com/RbBtSn0w/adg">GitHub <span aria-hidden="true">↗</span></a></nav>
+      <nav aria-label="Primary navigation"><a href="#workflow">Workflow</a><a href="#runtimes">Runtimes</a><a href="#start">Quick start</a><a href="https://github.com/RbBtSn0w/adg">GitHub <span aria-hidden="true">↗</span></a></nav>
     </header>
     <main id="main">
       <section class="hero shell" aria-labelledby="hero-title">
         <div class="hero-copy">
-          <p class="eyebrow">Plugin &amp; skill management for AI agents</p>
-          <h1 id="hero-title">One source.<br><em>Multiple agents.</em></h1>
-          <p class="lede">Manage plugins and skills across Codex, Claude Code, and Antigravity. Add an existing source, connect your agents, and check what is installed.</p>
-          <div class="hero-actions"><a class="button button-primary" href="#start">Try one skill <span aria-hidden="true">↗</span></a><a class="text-link" href="#workflow">Watch the 10-second workflow <span aria-hidden="true">↓</span></a></div>
-          <p class="hero-note">Open source · MIT licensed · Node.js CLI</p>
+          <p class="eyebrow">Cross-Agent Plugin Control Plane</p>
+          <h1 id="hero-title">One plugin lockfile.<br><em>Every coding agent.</em></h1>
+          <p class="lede">Cherry-pick skills once. Sync across Claude Code, Codex, and Antigravity—without manual symlinks or full-pack context bloat.</p>
+          <div class="hero-actions"><a class="button button-primary" href="#start">Try with npx <span aria-hidden="true">↗</span></a><a class="text-link" href="#workflow">Watch the 10-second workflow <span aria-hidden="true">↓</span></a></div>
+          <p class="hero-note">Open source · MIT licensed · Node.js CLI · <code>adg plugins</code> control plane</p>
         </div>
-        <aside class="setup-panel" aria-label="One source connects to multiple agents">
-          <div class="panel-heading"><span class="status-dot" aria-hidden="true"></span> YOUR PLUGINS, UNDER CONTROL</div>
-          <div class="source-card"><span class="source-icon" aria-hidden="true">↳</span><div><strong>Existing plugin repositories</strong><small>One managed source inventory</small></div></div>
-          <div class="runtime-list"><div><span>01</span><strong>Codex</strong><small>Native plugin CLI</small></div><div><span>02</span><strong>Claude Code</strong><small>Native plugin CLI</small></div><div><span>03</span><strong>Antigravity</strong><small>Runtime projection</small></div></div>
-          <p class="panel-note">Choose your runtimes. Inspect their state.<br>Keep the source inventory in one place.</p>
+        <aside class="setup-panel" aria-label="One plugin lockfile connects to multiple agents">
+          <div class="panel-heading"><span class="status-dot" aria-hidden="true"></span> SINGLE LOCKFILE CONTROL PLANE</div>
+          <div class="source-card"><span class="source-icon" aria-hidden="true">↳</span><div><strong>.plugin-lock.json</strong><small>Cherry-picked skills, provenance &amp; sha256</small></div></div>
+          <div class="runtime-list"><div><span>01</span><strong>Codex</strong><small>GA · Native CLI</small></div><div><span>02</span><strong>Claude Code</strong><small>GA · Native CLI</small></div><div><span>03</span><strong>Antigravity</strong><small>Preview · Directory projection</small></div></div>
+          <p class="panel-note">Select only the skills you need.<br>Project and verify across your runtimes.</p>
         </aside>
       </section>
       <section class="workflow shell" id="workflow" aria-labelledby="workflow-title">
@@ -52,11 +52,11 @@
             <source src="assets/workflow.mp4" type="video/mp4">
             <p><a href="assets/workflow.mp4">Download the workflow video</a> or <a href="assets/workflow-poster.png">view the static walkthrough</a>.</p>
           </video>
-          <figcaption id="demo-caption">A 10-second replay of real CLI output. Waits condensed; temporary paths redacted. No audio. <a href="https://github.com/RbBtSn0w/adg/blob/main/docs/marketing/capture.json">Versions and capture record</a> · <a href="assets/workflow-poster.png">Static walkthrough</a> · <a href="#workflow-transcript">Text transcript</a></figcaption>
+          <figcaption id="demo-caption">Recorded with ADG 1.0.2. A 10-second replay of real CLI output; waits condensed, temporary paths redacted, no audio. <a href="https://github.com/RbBtSn0w/adg/blob/main/docs/marketing/capture.json">Versions and capture record</a> · <a href="assets/workflow-poster.png">Static walkthrough</a> · <a href="#workflow-transcript">Text transcript</a></figcaption>
         </figure>
         <details id="workflow-transcript">
           <summary>Read the workflow transcript</summary>
-          <p>Commands and captured output from ADG 1.0.2. Temporary paths are replaced with <code>&lt;DEMO&gt;</code>; waits are condensed in the replay.</p>
+          <p>Recorded with ADG 1.0.2. Temporary paths are replaced with <code>&lt;DEMO&gt;</code>; waits are condensed in the replay.</p>
           <h3>Add one skill</h3>
           <pre tabindex="0" aria-label="Add one skill: command and captured output"><code>$ adg plugins add obra/superpowers --ref 22f0b463e7a5e579904dd6211a520321035526f7 --only skills --skill brainstorming --target codex --project
 converted native manifest -&gt; .agents/.plugin.json: superpowers
@@ -82,46 +82,82 @@ note: name-level only; content drift isn't shown — run `adg plugins sync` if u
 </code></pre>
           <p>Both registrations were verified. These name-level checks do not establish content equality, model execution, or discovery in a new session. Antigravity was not part of the capture.</p>
         </details>
-        <ol class="workflow-steps"><li><strong>Add</strong> just the skill you want.</li><li><strong>Connect</strong> the same managed plugin to another agent.</li><li><strong>Check</strong> registration in both runtimes.</li></ol>
-        <p class="fine-print">Registration is a useful checkpoint. To confirm skill discovery, start a new agent session; this demo does not show a model executing the skill. Antigravity is supported separately and is not part of this recording.</p>
+        <ol class="workflow-steps"><li><strong>Add</strong> just the skill you want with <code>--only</code>.</li><li><strong>Connect</strong> the same managed plugin to another agent.</li><li><strong>Check</strong> registration in both runtimes.</li></ol>
+        <p class="fine-print">Registration is a useful checkpoint. To confirm skill discovery, start a new agent session; this demo does not show a model executing the skill. Antigravity is supported separately (Preview) and is not part of this recording.</p>
+      </section>
+      <section class="section shell" id="runtimes" aria-labelledby="runtimes-title">
+        <div class="section-intro"><p class="eyebrow">3-runtime support matrix</p><h2 id="runtimes-title">Built for the agents<br>you actually run.</h2></div>
+        <div class="matrix-wrap">
+          <table class="matrix-table">
+            <thead>
+              <tr>
+                <th scope="col">Runtime</th>
+                <th scope="col">Status</th>
+                <th scope="col">Integration</th>
+                <th scope="col">Components &amp; verification</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Codex (OpenAI)</th>
+                <td><span class="tier-badge tier-ga">GA</span></td>
+                <td>Native CLI registration (<code>codex plugin</code>)</td>
+                <td><code>skills</code>, <code>agents</code>, <code>commands</code>, <code>hooks</code>, <code>mcp</code>, <code>apps</code> · Verified in live demo capture</td>
+              </tr>
+              <tr>
+                <th scope="row">Claude Code (Anthropic)</th>
+                <td><span class="tier-badge tier-ga">GA</span></td>
+                <td>Native CLI registration (<code>claude plugin</code>)</td>
+                <td><code>skills</code>, <code>agents</code>, <code>commands</code>, <code>hooks</code>, <code>mcp</code>, <code>apps</code> · Verified in live demo capture</td>
+              </tr>
+              <tr>
+                <th scope="row">Antigravity</th>
+                <td><span class="tier-badge tier-preview">Preview</span></td>
+                <td>Directory projection (<code>&lt;ws&gt;/.agents/plugins/&lt;name&gt;</code> / <code>~/.gemini/config/plugins/&lt;name&gt;</code>; no native CLI/marketplace)</td>
+                <td><code>skills</code>, <code>agents</code>, <code>commands</code>, <code>hooks</code>, <code>mcp</code> (no <code>apps</code>) · 52 automated unit/integration tests; excluded from live CLI demo capture</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="fine-print">See the <a href="https://github.com/RbBtSn0w/adg/blob/main/docs/agents/antigravity.md">Antigravity specification</a> and <a href="https://github.com/RbBtSn0w/adg/blob/main/docs/local-plugin-registration.md">native registration details</a>.</p>
       </section>
       <section class="section shell" id="why" aria-labelledby="why-title">
         <div class="section-intro"><p class="eyebrow">For the agents you already use</p><h2 id="why-title">Less repeated setup.<br>More visible state.</h2></div>
         <div class="feature-grid">
           <article class="feature-card"><span class="feature-number">01 / COMPATIBILITY</span><h3>Keep your existing<br>plugin sources.</h3><p>ADG imports Claude and Codex plugin manifests, or discovers a standard skills layout. You do not need to rewrite the upstream repository.</p><a href="https://github.com/RbBtSn0w/adg#works-with-existing-ecosystems">See supported source layouts <span aria-hidden="true">↗</span></a></article>
-          <article class="feature-card"><span class="feature-number">02 / CHOICE</span><h3>Choose components.<br>Choose runtimes.</h3><p>Select skills without enabling a source's hooks or MCP servers. Use a project store for one repository, or a global store across projects.</p><a href="https://github.com/RbBtSn0w/adg#default-plugin-layout">Understand installation choices <span aria-hidden="true">↗</span></a></article>
-          <article class="feature-card"><span class="feature-number">03 / TRACEABILITY</span><h3>Know what changed.<br>Check what is linked.</h3><p>The lock records sources, versions, and content hashes. Status compares the managed inventory with native plugin state; it does not inspect content drift.</p><a href="https://github.com/RbBtSn0w/adg/blob/main/docs/plugin-upgrade-migrations.md">Read update and recovery behavior <span aria-hidden="true">↗</span></a></article>
+          <article class="feature-card"><span class="feature-number">02 / CHOICE</span><h3>Cherry-pick components.<br>Skip context bloat.</h3><p>Select individual skills with <code>--only</code> without enabling a source's hooks or MCP servers. Use a project store for one repo, or a global store across projects.</p><a href="https://github.com/RbBtSn0w/adg/blob/main/docs/cli-reference.md#default-plugin-layout">Understand installation choices <span aria-hidden="true">↗</span></a></article>
+          <article class="feature-card"><span class="feature-number">03 / TRACEABILITY</span><h3>One lockfile.<br>Auditable state.</h3><p><code>.plugin-lock.json</code> records sources, versions, and sha256 hashes. Status compares the managed store with native plugin state; <code>adg skills</code> remains available as a vendored compatibility layer.</p><a href="https://github.com/RbBtSn0w/adg/blob/main/docs/plugin-upgrade-migrations.md">Read update and recovery behavior <span aria-hidden="true">↗</span></a></article>
         </div>
       </section>
       <section class="section section-start" id="start" aria-labelledby="start-title">
         <div class="shell start-layout">
-          <div class="section-intro"><p class="eyebrow">Your first managed skill</p><h2 id="start-title">Start with<br>one project.</h2><p>Use a project where you want the skill available. Install the Codex and Claude Code CLIs first, then run these commands from that project.</p><p class="fine-print">Requires Node.js ^22.22.2, ^24.15.0, or ≥26. For a single agent, connect and check only that runtime.</p><a class="text-link" href="https://github.com/RbBtSn0w/adg#install-and-quick-start">Full installation guide <span aria-hidden="true">↗</span></a></div>
-          <div class="code-panel"><div class="panel-heading">PROJECT SETUP</div><pre><code><span class="code-comment"># Install ADG</span>
+          <div class="section-intro"><p class="eyebrow">Your first managed skill</p><h2 id="start-title">Try with <code>npx</code>.<br>Keep one lockfile.</h2><p>Run ADG immediately with <code>npx @rbbtsn0w/adg</code> (latest stable release) or install globally. Install the Codex and Claude Code CLIs first, then run these commands from your project.</p><p class="fine-print">Requires Node.js ^22.22.2, ^24.15.0, or ≥26. For a single agent, connect and check only that runtime.</p><a class="text-link" href="https://github.com/RbBtSn0w/adg#install-and-quick-start">Full installation guide <span aria-hidden="true">↗</span></a></div>
+          <div class="code-panel"><div class="panel-heading">ZERO-INSTALL OR GLOBAL SETUP</div><pre><code><span class="code-comment"># Optional: install latest stable release globally</span>
 npm install -g @rbbtsn0w/adg
 
-<span class="code-comment"># Add one skill; register with Codex</span>
-adg plugins add obra/superpowers --ref main \
+<span class="code-comment"># 1) Cherry-pick one skill with npx; register with Codex</span>
+npx @rbbtsn0w/adg plugins add obra/superpowers --ref main \
   --only skills --skill brainstorming \
   --target codex --project
 
-<span class="code-comment"># Connect Claude Code</span>
-adg plugins link --target claude --project
+<span class="code-comment"># 2) Connect Claude Code to the same lockfile store</span>
+npx @rbbtsn0w/adg plugins link --target claude --project
 
-<span class="code-comment"># Verify each runtime</span>
-adg plugins status --target codex --project
-adg plugins status --target claude --project</code></pre><p>Want the same store across projects? Use <code>--global</code> consistently instead of <code>--project</code>.</p></div>
+<span class="code-comment"># 3) Verify each runtime</span>
+npx @rbbtsn0w/adg plugins status --target codex --project
+npx @rbbtsn0w/adg plugins status --target claude --project</code></pre><p>Installed globally? Replace <code>npx @rbbtsn0w/adg</code> with <code>adg</code>. Want the same store across projects? Use <code>--global</code> consistently instead of <code>--project</code>.</p></div>
         </div>
       </section>
       <section class="section shell faq" aria-labelledby="faq-title">
         <div class="section-intro"><p class="eyebrow">Before you try it</p><h2 id="faq-title">A few practical details.</h2></div>
-        <details><summary>Which agents and components are supported?</summary><p>ADG connects to Codex and Claude Code through their native plugin CLIs, and generates Antigravity projections. Component support differs by runtime; unsupported components may be skipped with warnings. Check the <a href="https://github.com/RbBtSn0w/adg/blob/main/docs/agents-spec.md">compatibility specification</a> before depending on a particular hook or MCP behavior.</p></details>
-        <details><summary>Does my plugin repository need a new manifest?</summary><p>Existing Claude and Codex plugin manifests can be imported. A manifest-free source can use standard skills, hooks, and MCP locations. Multi-plugin repositories have additional discovery requirements; see the <a href="https://github.com/RbBtSn0w/adg#default-plugin-layout">source layout guide</a>.</p></details>
+        <details><summary>Which agents and components are supported?</summary><p>Codex and Claude Code are <strong>GA</strong> via native CLI registration (<code>codex plugin</code> and <code>claude plugin</code>) and are verified in the live demo capture. Antigravity is <strong>Preview</strong> via directory projection (<code>skills</code>, <code>agents</code>, <code>commands</code>, <code>hooks</code>, <code>mcp</code>; no <code>apps</code>), covered by 52 automated tests and excluded from the live CLI capture. See the <a href="#runtimes">runtime matrix</a> and <a href="https://github.com/RbBtSn0w/adg/blob/main/docs/agents-spec.md">compatibility specification</a>.</p></details>
+        <details><summary>Does my plugin repository need a new manifest?</summary><p>Existing Claude and Codex plugin manifests can be imported. A manifest-free source can use standard skills, hooks, and MCP locations. Multi-plugin repositories have additional discovery requirements; see the <a href="https://github.com/RbBtSn0w/adg/blob/main/docs/cli-reference.md#default-plugin-layout">source layout guide</a>.</p></details>
         <details><summary>What does project scope mean?</summary><p>The managed store belongs to the current project. Agent CLIs may also maintain their own registries and caches. Use <code>--project</code> on every command for that store; use <code>--global</code> consistently for a shared store. Project scope is not a security sandbox for plugin code.</p></details>
         <details><summary>How do updates and state checks work?</summary><p>Run <code>adg plugins update --project</code> to refresh a project store, then inspect each runtime with <code>status</code>. Status checks names and registration, not skill content or execution. Read the <a href="https://github.com/RbBtSn0w/adg/blob/main/docs/plugin-upgrade-migrations.md">update and recovery guide</a> for selection, disabled-state, and repair behavior.</p></details>
-        <details><summary>Does ADG collect telemetry?</summary><p>By default, ADG sends anonymous OpenTelemetry command names, outcomes, and timings to a maintainer-run gateway. Argument values are redacted. Set <code>DO_NOT_TRACK=1</code>, <code>DISABLE_TELEMETRY=1</code>, or <code>OTEL_SDK_DISABLED=true</code> to opt out. See the <a href="https://github.com/RbBtSn0w/adg#telemetry">full disclosure</a>. This static site adds no analytics script.</p></details>
+        <details><summary>Does ADG collect telemetry?</summary><p>By default, ADG sends anonymous OpenTelemetry command shape only (domain, verb, exit status, and duration) to a maintainer-run gateway—never literal argument values, plugin names, repositories, or file paths. An explicit first-run terminal notice informs you when telemetry is active. Set <code>DO_NOT_TRACK=1</code>, <code>DISABLE_TELEMETRY=1</code>, or <code>OTEL_SDK_DISABLED=true</code> for zero-egress opt-out. See the <a href="https://github.com/RbBtSn0w/adg#telemetry">full disclosure</a>. This static site adds no analytics script.</p></details>
         <details><summary>How can I report a first-try problem?</summary><p>Share the ADG and agent versions, operating system, command with private values removed, chosen scope, and expected versus observed result in a <a href="https://github.com/RbBtSn0w/adg/issues">GitHub issue</a>. Remove tokens, usernames, private paths, repository names, and credentials before posting. Successful first tries are useful feedback too.</p></details>
       </section>
-      <section class="final-cta shell"><p class="eyebrow">Keep your setup understandable</p><h2>Try one source.<br><em>Connect your agents.</em></h2><a class="button button-primary" href="#start">Start with one skill <span aria-hidden="true">↑</span></a></section>
+      <section class="final-cta shell"><p class="eyebrow">Keep your setup understandable</p><h2>One plugin lockfile.<br><em>Every coding agent.</em></h2><a class="button button-primary" href="#start">Start with one skill <span aria-hidden="true">↑</span></a></section>
     </main>
     <footer class="site-footer shell"><a class="brand" href="#main"><span class="brand-mark" aria-hidden="true">A</span> ADG</a><p>Agent Directory Group · Open source under MIT</p><a href="https://github.com/RbBtSn0w/adg">View on GitHub <span aria-hidden="true">↗</span></a></footer>
   </body>

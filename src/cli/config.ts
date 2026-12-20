@@ -16,6 +16,8 @@ export function queryConfig(ctx: Context, json = false, preferences: Preferences
   }
 }
 
+export const CONFIG_COMMANDS = ["explain", "validate"] as const;
+
 export function runConfig(args: string[], span: Span) {
   const [verb = "explain", ...flags] = args;
   const usage = "adg config <explain|validate> [--json]";
@@ -23,7 +25,7 @@ export function runConfig(args: string[], span: Span) {
     console.log(usage);
     return commandOutcome("success");
   }
-  if (!["explain", "validate"].includes(verb) || flags.some(arg => arg !== "--json")) {
+  if (!(CONFIG_COMMANDS as readonly string[]).includes(verb) || flags.some(arg => arg !== "--json")) {
     console.error(usage);
     return commandOutcome("failure", "user");
   }
