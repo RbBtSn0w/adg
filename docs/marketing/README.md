@@ -38,6 +38,14 @@ were not supplied. It is one feedback source, not evidence of repeated demand.
 | Trace installed content | [Lock contract](../agents-spec.md), including source, version, and hash | A lock is not a blanket guarantee of deterministic upstream execution or security. |
 | Support Antigravity | [Adapter specification](../agents/antigravity.md) | Component support differs; excluded from this demo's evidence. |
 
+### 3-Runtime support matrix
+
+| Runtime | Status | Integration | Components | Verification |
+|---|---|---|---|---|
+| **Codex (OpenAI)** | **GA** | Native CLI registration (`codex plugin`) | `skills`, `hooks`, `mcp` | Verified in live demo capture (`Recorded with ADG 1.0.2`) |
+| **Claude Code (Anthropic)** | **GA** | Native CLI registration (`claude plugin`) | `skills`, `agents`, `commands`, `hooks`, `mcp`, `apps` | Verified in live demo capture (`Recorded with ADG 1.0.2`) |
+| **Antigravity** | **Preview** | Directory projection (`<ws>/.agents/plugins/<name>` / `~/.gemini/config/plugins/<name>`, no native CLI/marketplace) | `skills`, `agents`, `commands`, `hooks`, `mcp` (no `apps`) | 52 automated unit/integration tests; excluded from live CLI demo capture |
+
 Use "connect", "register", and "inspect" accurately. Do not claim instant
 installation, universal runtime parity, automatic continuous synchronization,
 zero-copy native installs, measured time savings, local-model integration, user

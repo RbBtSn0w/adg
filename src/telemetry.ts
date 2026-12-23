@@ -5,7 +5,8 @@ import { resourceFromAttributes } from "@opentelemetry/resources";
 import { SemanticResourceAttributes } from "@opentelemetry/semantic-conventions";
 import * as opentelemetry from "@opentelemetry/api";
 import { type Attributes, type Span, type Tracer } from "@opentelemetry/api";
-import { readFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, unlinkSync, writeSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -195,6 +196,76 @@ export async function shutdownTelemetry(
   }
 }
 
+const TELEMETRY_NOTICE_FILENAME = "telemetry-notice-shown";
+const TELEMETRY_DOCS_URL = "https://github.com/RbBtSn0w/adg#telemetry";
+
+/** Resolve the state marker path that tracks whether the first-run telemetry notice was shown. */
+export function telemetryNoticePath(env: NodeJS.ProcessEnv = process.env): string {
+  const stateHome = env.XDG_STATE_HOME || join(homedir(), ".local", "state");
+  return join(stateHome, "adg", TELEMETRY_NOTICE_FILENAME);
+}
+
+/** Format the concise one-time first-run telemetry notice for stderr. */
+export function formatTelemetryNotice(): string {
+  return (
+    `adg sends anonymous command-shape telemetry (no paths or PII).\n` +
+    `Opt out: set DO_NOT_TRACK=1, DISABLE_TELEMETRY=1, or OTEL_SDK_DISABLED=true.\n` +
+    `Details: ${TELEMETRY_DOCS_URL}\n`
+  );
+}
+
+export interface TelemetryNoticeOptions {
+  env?: NodeJS.ProcessEnv;
+  argv?: readonly string[];
+  isTTY?: boolean;
+  suppress?: boolean;
+  write?: (text: string) => void;
+}
+
+/**
+ * Show the one-time first-run telemetry notice on stderr when telemetry is active.
+ * Suppressed when telemetry is disabled, when machine-readable/quiet flags are
+ * passed, when stderr is not a TTY (unless explicitly forced for testing), or
+ * when the notice marker file already exists.
+ */
+export function maybeShowTelemetryNotice(options: TelemetryNoticeOptions = {}): boolean {
+  const env = options.env ?? process.env;
+  const argv = options.argv ?? [];
+  if (options.suppress) return false;
+  if (!defaultTelemetryConfig(env).enabled) return false;
+  if (argv.some((arg) => arg === "--json" || arg === "--quiet" || arg === "-q")) return false;
+  const isTTY = options.isTTY ?? (Boolean(process.stderr.isTTY) || env.ADG_TELEMETRY_NOTICE_FORCE === "1");
+  if (!isTTY) return false;
+
+  const markerPath = telemetryNoticePath(env);
+  if (existsSync(markerPath)) return false;
+
+  let fd: number | undefined;
+  let created = false;
+  try {
+    mkdirSync(dirname(markerPath), { recursive: true });
+    fd = openSync(markerPath, "wx");
+    created = true;
+    writeSync(fd, "1\n", undefined, "utf8");
+    closeSync(fd);
+    fd = undefined;
+  } catch {
+    if (fd !== undefined) {
+      try { closeSync(fd); } catch { /* ignore */ }
+    }
+    if (created) {
+      try { unlinkSync(markerPath); } catch { /* ignore */ }
+    }
+    // Another first-run process already claimed the marker, or the filesystem
+    // is read-only / out of space. Never fail CLI execution or duplicate/spam.
+    return false;
+  }
+
+  const write = options.write ?? ((text: string) => { process.stderr.write(text); });
+  write(formatTelemetryNotice());
+  return true;
+}
+
 /**
  * Unconditionally redact any non-empty string passed to it.
  * Telemetry consumers need the command skeleton (subcommands + flags),
@@ -207,18 +278,23 @@ export function sanitizePath(path: string | undefined): string {
 }
 
 /**
- * `adg <domain> <verb>` positionals safe to record verbatim: the top-level
- * domains (`plugin`/`plugins`/`skill`/`skills`/`update`) plus every `plugins`
- * verb and alias (`test/telemetry.test.ts` asserts this stays a superset of
- * `PLUGIN_COMMANDS` and `PLUGIN_ALIASES` in `src/cli/index.ts`, so a new verb
- * can't silently fall through to `[VALUE]`).
+ * `adg <domain> <verb> [subcommand]` positionals safe to record verbatim: every
+ * top-level domain (`plugin`/`plugins`/`skill`/`skills`/`update`/`query`/
+ * `recover`/`config`) plus every safe verb, alias, and subcommand.
+ * `test/telemetry.test.ts` asserts this stays a superset of all CLI command
+ * tables so a new command can't silently fall through to `[VALUE]`.
  */
 export const ADG_SAFE_POSITIONALS: ReadonlySet<string> = new Set([
+  // Top-level domains & aliases
   "plugin",
   "plugins",
   "skill",
   "skills",
   "update",
+  "query",
+  "recover",
+  "config",
+  // PLUGIN_COMMANDS
   "add",
   "list",
   "status",
@@ -241,6 +317,29 @@ export const ADG_SAFE_POSITIONALS: ReadonlySet<string> = new Set([
   // PLUGIN_ALIASES
   "rm",
   "mp",
+  // marketplace / cache subcommands
+  "upgrade",
+  "clean",
+  "restore",
+  // config subcommands
+  "explain",
+  // query operations
+  "discover",
+  "search",
+  "resolve",
+  "check",
+  // skills operations & aliases
+  "find",
+  "f",
+  "s",
+  "experimental_install",
+  "i",
+  "install",
+  "a",
+  "use",
+  "r",
+  "experimental_sync",
+  "ls",
 ]);
 
 export function sanitizeArgs(args: string[]): string[] {
@@ -259,6 +358,27 @@ export function sanitizeArgs(args: string[]): string[] {
       : executableName === "npm"
         ? new Set(["--prefix", "--workspace", "-w", "--userconfig", "--cache", "--registry"])
         : new Set();
+  const adgKnownDomains = new Set([
+    "plugin",
+    "plugins",
+    "skill",
+    "skills",
+    "update",
+    "query",
+    "recover",
+    "config",
+  ]);
+  const hasKnownAdgDomain = executableName === "adg" && adgKnownDomains.has(rest[0] ?? "");
+  const adgMaxStructuralIndex =
+    !hasKnownAdgDomain
+      ? 0
+      : (
+            (rest[0] === "query" && (rest[1] === "plugins" || rest[1] === "skills")) ||
+            ((rest[0] === "plugins" || rest[0] === "plugin") &&
+              (rest[1] === "marketplace" || rest[1] === "mp" || rest[1] === "cache"))
+          )
+        ? 2
+        : 1;
   let commandPositionFound = false;
   let optionValueExpected = false;
   return [executableName ?? "", ...rest.map((arg, index) => {
@@ -273,7 +393,7 @@ export function sanitizeArgs(args: string[]): string[] {
       return arg.includes("=") ? "[FLAG]=[VALUE]" : "[FLAG]";
     }
     const positionIsStructural =
-      (executableName === "adg" && index <= 1) ||
+      (executableName === "adg" && index <= adgMaxStructuralIndex) ||
       ((executableName === "git" || executableName === "npm") && !commandPositionFound);
     if (executableName === "git" || executableName === "npm") {
       commandPositionFound = true;

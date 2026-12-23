@@ -301,6 +301,28 @@ export const PLUGIN_COMMANDS: Record<string, PluginCommand> = {
 // Aliases tolerated for plugin verbs.
 export const PLUGIN_ALIASES: Record<string, string> = { rm: "remove", mp: "marketplace" };
 
+// Canonical top-level domains and delegated subcommands (single source of truth
+// for CLI routing, telemetry operation classification, and `ADG_SAFE_POSITIONALS`).
+export const TOP_LEVEL_DOMAINS = [
+  "config",
+  "recover",
+  "query",
+  "plugins",
+  "plugin",
+  "skills",
+  "skill",
+  "update",
+] as const;
+
+export const MARKETPLACE_SUBCOMMANDS = ["list", "upgrade", "remove", "rm", "sync"] as const;
+export const CACHE_SUBCOMMANDS = ["status", "prune", "clean", "restore"] as const;
+
+// The skills subcommands are dispatched in the vendored CLI subprocess.
+export const SKILLS_OPERATIONS = new Set([
+  "find", "search", "f", "s", "init", "experimental_install", "i", "install", "a", "add", "use",
+  "remove", "rm", "r", "sync", "experimental_sync", "list", "ls", "check", "update", "upgrade",
+]);
+
 // ---------------------------------------------------------------------------
 // Help rendering (all generated from the tables above).
 // ---------------------------------------------------------------------------

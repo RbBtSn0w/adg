@@ -16,9 +16,20 @@ import {
 } from "../src/self-update.ts";
 import { checkForUpdate, formatUpdateNotice } from "../src/update-check.ts";
 import { ui } from "../src/render/ui.ts";
-import { CliUsageError, PLUGIN_ALIASES, PLUGIN_COMMANDS, TARGET_ALIASES, TOP_USAGE, fail, wantsHelp } from "../src/cli/index.ts";
+import {
+  CACHE_SUBCOMMANDS,
+  CliUsageError,
+  MARKETPLACE_SUBCOMMANDS,
+  PLUGIN_ALIASES,
+  PLUGIN_COMMANDS,
+  SKILLS_OPERATIONS,
+  TARGET_ALIASES,
+  TOP_USAGE,
+  fail,
+  wantsHelp,
+} from "../src/cli/index.ts";
 import { ADAPTER_TARGETS } from "../src/adapters/index.ts";
-import { getTracer, shutdownTelemetry, sanitizeArgs } from "../src/telemetry.ts";
+import { getTracer, maybeShowTelemetryNotice, shutdownTelemetry, sanitizeArgs } from "../src/telemetry.ts";
 import { SpanKind, SpanStatusCode, propagation, context, type Span } from "@opentelemetry/api";
 import { withStoreMutex } from "../src/store-mutex.ts";
 import { runSubprocessSync } from "../src/subprocess.ts";
@@ -61,12 +72,6 @@ export function telemetryCommandTarget(target: string | undefined): string {
     : "none";
 }
 
-// The skills subcommands are dispatched in the vendored CLI subprocess.
-const SKILLS_OPERATIONS = new Set([
-  "find", "search", "f", "s", "init", "experimental_install", "i", "install", "a", "add", "use",
-  "remove", "rm", "r", "sync", "experimental_sync", "list", "ls", "check", "update", "upgrade",
-]);
-
 export function telemetryCountsAsOperation([domain, verb, ...rest]: string[]): boolean {
   const args = verb === undefined ? rest : [verb, ...rest];
   if (wantsHelp(args)) return false;
@@ -81,8 +86,8 @@ export function telemetryCountsAsOperation([domain, verb, ...rest]: string[]): b
       if (!verb) return false;
       const command = PLUGIN_ALIASES[verb] ?? verb;
       const subcommand = rest[0] ?? "";
-      if (command === "marketplace") return ["list", "upgrade", "remove", "rm", "sync"].includes(subcommand);
-      if (command === "cache") return ["status", "prune", "clean", "restore"].includes(subcommand);
+      if (command === "marketplace") return (MARKETPLACE_SUBCOMMANDS as readonly string[]).includes(subcommand);
+      if (command === "cache") return (CACHE_SUBCOMMANDS as readonly string[]).includes(subcommand);
       return Object.hasOwn(PLUGIN_COMMANDS, command);
     }
     case "skills":
@@ -265,6 +270,9 @@ async function main(argv: string[]): Promise<number | void> {
       // socket so it cannot delay process exit).
       const currentVersion = getVersion();
       span.setAttribute("cli.version", currentVersion);
+      if (domain !== "query") {
+        maybeShowTelemetryNotice({ argv });
+      }
       if (domain !== "config" && domain !== "recover" && domain !== "query" && domain !== "update" && !(domain === "skills" && rest.some(arg => ["-q", "--quiet", "--json"].includes(arg)))) {
         const latestVersion = checkForUpdate(currentVersion);
         if (latestVersion) process.stderr.write(formatUpdateNotice(currentVersion, latestVersion));

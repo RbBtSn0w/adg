@@ -59,6 +59,16 @@ figcaption { padding: 14px 0; }
 .feature-number { color: var(--blue); margin-bottom: 34px; font: 10px ui-monospace, Menlo, monospace; letter-spacing: .09em; }
 .feature-card p { color: var(--muted); font-size: 14px; margin-bottom: 26px; }
 .feature-card a { margin-top: auto; color: var(--lime); font-size: 12px; }
+.matrix-wrap { overflow-x: auto; margin: 32px 0 18px; border: 1px solid var(--line); background: var(--panel); }
+.matrix-table { width: 100%; border-collapse: collapse; font-size: 13px; text-align: left; }
+.matrix-table th, .matrix-table td { padding: 16px 18px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.matrix-table thead th { color: var(--muted); font: 10px/1.5 ui-monospace, 'SFMono-Regular', Menlo, monospace; letter-spacing: .1em; text-transform: uppercase; background: #0e141a; }
+.matrix-table tbody tr:last-child th, .matrix-table tbody tr:last-child td { border-bottom: 0; }
+.matrix-table tbody th { font-weight: 700; white-space: nowrap; }
+.matrix-table td { color: var(--muted); }
+.tier-badge { display: inline-block; padding: 2px 8px; font: 11px/1.4 ui-monospace, 'SFMono-Regular', Menlo, monospace; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; border: 1px solid var(--line); }
+.tier-ga { color: var(--bg); background: var(--lime); border-color: var(--lime); }
+.tier-preview { color: var(--blue); background: #141e2e; border-color: #36507a; }
 .section-start { background: #0e141a; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .start-layout { display: grid; grid-template-columns: .85fr 1.15fr; gap: 68px; align-items: start; }
 .start-layout .section-intro > p:not(.eyebrow) { color: var(--muted); }

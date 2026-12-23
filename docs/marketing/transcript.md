@@ -1,8 +1,8 @@
 # Workflow transcript
 
 Text alternative to the [GIF](../../website/assets/workflow.gif) and
-[video](../../website/assets/workflow.mp4). These commands and outputs come from
-the [ADG 1.0.2 capture](capture.json), using superpowers 7.0.2 at the fixed
+[video](../../website/assets/workflow.mp4). Recorded with ADG 1.0.2
+([capture record](capture.json)), using superpowers 7.0.2 at the fixed
 revision shown below. Temporary paths are replaced with `<DEMO>`.
 The replay condenses waits; this transcript preserves its captured stdout.
 
