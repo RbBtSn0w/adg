@@ -66,10 +66,10 @@
     "yaml": "^2.9.1"
   },
   "devDependencies": {
-    "@semantic-release/commit-analyzer": "^13.0.1",
-    "@semantic-release/github": "^12.0.8",
-    "@semantic-release/npm": "^13.1.5",
-    "@semantic-release/release-notes-generator": "^14.1.1",
+    "@semantic-release/commit-analyzer": "^14.0.0",
+    "@semantic-release/github": "^13.0.2",
+    "@semantic-release/npm": "^14.0.1",
+    "@semantic-release/release-notes-generator": "^15.0.1",
     "@types/node": "^26.6.5",
     "conventional-changelog-conventionalcommits": "^9.3.1",
     "semantic-release": "^26.0.1",
