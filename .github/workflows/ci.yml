@@ -365,7 +365,7 @@ jobs:
               comment.user?.login === 'github-actions[bot]' && comment.body?.startsWith(marker));
             if (existing?.body.includes('<!-- verified-registry-preview:' + head + ' -->') ||
                 (existing?.body.includes('/commit/' + head + ')') &&
-                 (existing.body.includes('PR Dev Preview Released') || existing.body.includes('PR dev preview (published to npm)')))) {
+                 (existing.body.includes('PR Dev Preview Released') || existing.body.includes('PR dev preview (published to ')))) {
               core.notice('The current head already has a verified registry card.');
               return;
             }
@@ -383,44 +383,57 @@ jobs:
               release = res.data;
             } catch (error) {
               if (error?.status !== 404) throw error;
-              const res = await github.rest.repos.createRelease({
-                owner,
-                repo,
-                tag_name: releaseTag,
-                name: 'PR Dev Previews',
-                body: 'Rolling pre-release hosting temporary tarballs for open pull requests. Assets are removed automatically when PRs update or close.',
-                prerelease: true,
-                draft: false,
-              });
-              release = res.data;
+              try {
+                const res = await github.rest.repos.createRelease({
+                  owner,
+                  repo,
+                  tag_name: releaseTag,
+                  name: 'PR Dev Previews',
+                  body: 'Rolling pre-release hosting temporary tarballs for open pull requests. Assets are removed automatically when PRs update or close.',
+                  prerelease: true,
+                  draft: false,
+                });
+                release = res.data;
+              } catch (createError) {
+                if (createError?.status !== 422) throw createError;
+                const res = await github.rest.repos.getReleaseByTag({ owner, repo, tag: releaseTag });
+                release = res.data;
+              }
             }
 
             const assets = await github.paginate(github.rest.repos.listReleaseAssets, {
               owner, repo, release_id: release.id, per_page: 100,
             });
-            let reusable = null;
+            const sameNameAssets = [];
+            const staleAssets = [];
             for (const asset of assets) {
               const m = assetPattern.exec(asset.name);
               if (!m || m[1] !== String(issue_number)) continue;
-              if (asset.name === assetName && asset.state === 'uploaded' && asset.size === bytes.length) {
-                reusable = asset;
-                continue;
+              if (asset.name === assetName) {
+                sameNameAssets.push(asset);
+              } else {
+                staleAssets.push(asset);
               }
+            }
+
+            for (const asset of sameNameAssets) {
               await github.rest.repos.deleteReleaseAsset({ owner, repo, asset_id: asset.id });
             }
 
-            if (!reusable) {
-              await github.rest.repos.uploadReleaseAsset({
-                owner,
-                repo,
-                release_id: release.id,
-                name: assetName,
-                data: bytes,
-                headers: {
-                  'content-type': 'application/gzip',
-                  'content-length': bytes.length,
-                },
-              });
+            await github.rest.repos.uploadReleaseAsset({
+              owner,
+              repo,
+              release_id: release.id,
+              name: assetName,
+              data: bytes,
+              headers: {
+                'content-type': 'application/gzip',
+                'content-length': bytes.length,
+              },
+            });
+
+            for (const asset of staleAssets) {
+              await github.rest.repos.deleteReleaseAsset({ owner, repo, asset_id: asset.id });
             }
 
             const body = directCard.trimEnd();

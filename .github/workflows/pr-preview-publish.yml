@@ -309,10 +309,13 @@ jobs:
               : scopedConfig + 'npm install -g ' + spec;
             const shortSha = PR_HEAD.slice(0, 7);
             const verifyCmd = 'if command -v sha256sum >/dev/null 2>&1; then sha256sum -c SHA256SUMS; else shasum -a 256 -c SHA256SUMS; fi';
+            const heading = npmAvailable
+              ? '### PR dev preview (published to npm)'
+              : '### PR dev preview (published to GitHub Packages)';
             const lines = [
               marker,
               '<!-- verified-registry-preview:' + PR_HEAD + ' -->',
-              '### PR dev preview (published to npm)',
+              heading,
               '',
               'Version `' + VERSION + '` is live for commit [`' + shortSha + '`](' + root + '/commit/' + PR_HEAD + ').',
               '',
@@ -346,7 +349,7 @@ jobs:
               '| Registry | Package / Version | `next` at read-back |', '| --- | --- | --- |',
               ...rows, '',
               '- PR head commit: [`' + PR_HEAD + '`](' + root + '/commit/' + PR_HEAD + ')',
-              '- [Download the verified build archive](' + artifact + ') (available for 14 days); verify with `' + verifyCmd + '`',
+              '- [Download the verified build archive](' + artifact + ') (available for 14 days), extract it, and run `' + verifyCmd + '` inside the extracted folder.',
               '- Run `' + SOURCE_RUN_ID + '` · packaging attempt `' + ATTEMPT + '` · artifact `' + ARTIFACT_ID + '`',
               '- SHA-256: `' + SHA256 + '`',
               '',

@@ -28,8 +28,13 @@ jobs:
             const { owner, repo } = context.repo;
             const pr = context.payload.pull_request;
             const issue_number = pr.number;
-            const headSha = pr.head?.sha || '';
-            const merged = Boolean(pr.merged);
+            const { data: currentPr } = await github.rest.pulls.get({ owner, repo, pull_number: issue_number });
+            if (currentPr.state !== 'closed') {
+              core.notice('PR is no longer closed; skipping preview cleanup.');
+              return;
+            }
+            const headSha = currentPr.head?.sha || pr.head?.sha || '';
+            const merged = Boolean(currentPr.merged);
 
             let release = null;
             try {

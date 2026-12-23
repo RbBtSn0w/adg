@@ -194,7 +194,7 @@ test("PR preview announcements upload verified rolling release assets and update
     const bot = { login: "github-actions[bot]" };
     const req = (id: string) => (id === "node:fs" ? { readFileSync } : id === "node:path" ? { join } : id === "node:crypto" ? { createHash } : undefined);
 
-    for (const [head, existing, existingAssets, expectedComment, expectedUpload, expectedDeletes] of [
+    for (const [head, existing, existingAssets, expectedComment, expectedUpload, expectedDeletes, expectedOps] of [
       [
         sha,
         { id: 9, body: marker, user: { login: "contributor" } },
@@ -206,14 +206,16 @@ test("PR preview announcements upload verified rolling release assets and update
         "create",
         true,
         [101],
+        ["upload", "delete:101"],
       ],
       [
         sha,
         { id: 9, body: marker, user: bot },
         [{ id: 201, name: assetName, state: "uploaded", size: archiveBytes.length }],
         "update",
-        false,
-        [],
+        true,
+        [201],
+        ["delete:201", "upload"],
       ],
       [
         sha,
@@ -222,15 +224,18 @@ test("PR preview announcements upload verified rolling release assets and update
         "update",
         true,
         [202],
+        ["delete:202", "upload"],
       ],
-      [sha, { id: 9, body: `${marker}\n<!-- verified-registry-preview:${sha} -->`, user: bot }, [], undefined, false, []],
-      [sha, { id: 9, body: `${marker}\n### PR dev preview (published to npm)\n[commit](/commit/${sha})`, user: bot }, [], undefined, false, []],
-      [sha, { id: 9, body: `${marker}\n<!-- verified-registry-preview:${"b".repeat(40)} -->`, user: bot }, [], "update", true, []],
-      ["b".repeat(40), { id: 9, body: marker, user: bot }, [], undefined, false, []],
+      [sha, { id: 9, body: `${marker}\n<!-- verified-registry-preview:${sha} -->`, user: bot }, [], undefined, false, [], []],
+      [sha, { id: 9, body: `${marker}\n### PR dev preview (published to npm)\n[commit](/commit/${sha})`, user: bot }, [], undefined, false, [], []],
+      [sha, { id: 9, body: `${marker}\n### PR dev preview (published to GitHub Packages)\n[commit](/commit/${sha})`, user: bot }, [], undefined, false, [], []],
+      [sha, { id: 9, body: `${marker}\n<!-- verified-registry-preview:${"b".repeat(40)} -->`, user: bot }, [], "update", true, [], ["upload"]],
+      ["b".repeat(40), { id: 9, body: marker, user: bot }, [], undefined, false, [], []],
     ] as const) {
       const commentWrites: Array<{ verb: string; body: string; comment_id?: number }> = [];
       const deletedAssets: number[] = [];
       const uploadedAssets: string[] = [];
+      const ops: string[] = [];
       const github = {
         paginate: async (method: unknown) => (method === github.rest.repos.listReleaseAssets ? [...existingAssets] : [existing]),
         rest: {
@@ -239,8 +244,8 @@ test("PR preview announcements upload verified rolling release assets and update
             getReleaseByTag: async () => ({ data: { id: 77 } }),
             createRelease: async () => ({ data: { id: 77 } }),
             listReleaseAssets() {},
-            deleteReleaseAsset: async ({ asset_id }: { asset_id: number }) => { deletedAssets.push(asset_id); },
-            uploadReleaseAsset: async ({ name }: { name: string }) => { uploadedAssets.push(name); },
+            deleteReleaseAsset: async ({ asset_id }: { asset_id: number }) => { deletedAssets.push(asset_id); ops.push(`delete:${asset_id}`); },
+            uploadReleaseAsset: async ({ name }: { name: string }) => { uploadedAssets.push(name); ops.push("upload"); },
           },
           issues: {
             listComments() {},
@@ -259,8 +264,88 @@ test("PR preview announcements upload verified rolling release assets and update
       assert.deepEqual(commentWrites.map(write => write.verb), expectedComment ? [expectedComment] : []);
       assert.equal(uploadedAssets.length, expectedUpload ? 1 : 0);
       assert.deepEqual(deletedAssets, [...expectedDeletes]);
+      assert.deepEqual(ops, [...expectedOps]);
       if (expectedComment) assert.equal(commentWrites[0]?.body, directCard.trimEnd());
       if (expectedComment === "update") assert.equal(commentWrites[0]?.comment_id, 9);
+    }
+
+    // Concurrent createRelease 422 race falls back to getReleaseByTag.
+    {
+      let releaseLookups = 0;
+      const uploadedAssets: string[] = [];
+      const commentWrites: string[] = [];
+      const github = {
+        paginate: async () => [],
+        rest: {
+          pulls: { get: async () => ({ data: { state: "open", base: { ref: "main" }, head: { sha, repo: { full_name: "example/adg" } } } }) },
+          repos: {
+            getReleaseByTag: async () => {
+              releaseLookups += 1;
+              if (releaseLookups === 1) throw Object.assign(new Error("Not Found"), { status: 404 });
+              return { data: { id: 88 } };
+            },
+            createRelease: async () => { throw Object.assign(new Error("Already exists"), { status: 422 }); },
+            listReleaseAssets() {},
+            deleteReleaseAsset: async () => {},
+            uploadReleaseAsset: async ({ name }: { name: string }) => { uploadedAssets.push(name); },
+          },
+          issues: {
+            listComments() {},
+            createComment: async ({ body }: { body: string }) => { commentWrites.push(body); },
+            updateComment: async () => {},
+          },
+        },
+      };
+      await run(
+        req,
+        github,
+        { repo: { owner: "example", repo: "adg" }, issue: { number: 197 }, payload: { pull_request: { head: { sha } } } },
+        { notice() {} },
+        { env: { PREVIEW_DIR: dir, ASSET_NAME: assetName, EXPECTED_SHA256: expectedSha256, DIRECT_CARD: directCard } },
+      );
+      assert.equal(releaseLookups, 2);
+      assert.deepEqual(uploadedAssets, [assetName]);
+      assert.equal(commentWrites.length, 1);
+    }
+
+    // Failed replacement upload leaves previous-head asset and comment untouched.
+    {
+      const deletedAssets: number[] = [];
+      const commentWrites: string[] = [];
+      const github = {
+        paginate: async (method: unknown) => (
+          method === github.rest.repos.listReleaseAssets
+            ? [{ id: 101, name: "adg-pr-197-bbbbbbb.tgz", state: "uploaded", size: 12 }]
+            : [{ id: 9, body: marker, user: bot }]
+        ),
+        rest: {
+          pulls: { get: async () => ({ data: { state: "open", base: { ref: "main" }, head: { sha, repo: { full_name: "example/adg" } } } }) },
+          repos: {
+            getReleaseByTag: async () => ({ data: { id: 77 } }),
+            createRelease: async () => ({ data: { id: 77 } }),
+            listReleaseAssets() {},
+            deleteReleaseAsset: async ({ asset_id }: { asset_id: number }) => { deletedAssets.push(asset_id); },
+            uploadReleaseAsset: async () => { throw new Error("upload failed"); },
+          },
+          issues: {
+            listComments() {},
+            createComment: async ({ body }: { body: string }) => { commentWrites.push(body); },
+            updateComment: async ({ body }: { body: string }) => { commentWrites.push(body); },
+          },
+        },
+      };
+      await assert.rejects(
+        () => run(
+          req,
+          github,
+          { repo: { owner: "example", repo: "adg" }, issue: { number: 197 }, payload: { pull_request: { head: { sha } } } },
+          { notice() {} },
+          { env: { PREVIEW_DIR: dir, ASSET_NAME: assetName, EXPECTED_SHA256: expectedSha256, DIRECT_CARD: directCard } },
+        ),
+        /upload failed/,
+      );
+      assert.deepEqual(deletedAssets, []);
+      assert.deepEqual(commentWrites, []);
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -281,7 +366,7 @@ test("PR preview cleanup deletes only the closed PR assets and marks the sticky 
   );
   const script: string = job.steps[0].with.script;
   assert.ok(script.includes(cardMod.PREVIEW_ASSET_RE.toString()), "cleanup assetPattern must stay aligned with card.mjs");
-  const run = new Function("github", "context", `return (async () => {${script}\n})();`);
+  const run = new Function("github", "context", "core", `return (async () => {${script}\n})();`);
 
   const deletedAssets: number[] = [];
   const updatedComments: string[] = [];
@@ -297,6 +382,9 @@ test("PR preview cleanup deletes only the closed PR assets and marks the sticky 
         : [{ id: 55, user: { login: "github-actions[bot]" }, body: `${cardMod.CARD_MARKER}\n### PR dev preview` }]
     ),
     rest: {
+      pulls: {
+        get: async () => ({ data: { state: "closed", merged: true, head: { sha } } }),
+      },
       repos: {
         getReleaseByTag: async () => ({ data: { id: 77 } }),
         listReleaseAssets() {},
@@ -311,12 +399,37 @@ test("PR preview cleanup deletes only the closed PR assets and marks the sticky 
   await run(github, {
     repo: { owner: "example", repo: "adg" },
     payload: { pull_request: { number: 233, merged: true, head: { sha } } },
-  });
+  }, { notice() {} });
   assert.deepEqual(deletedAssets, [1]);
   assert.equal(updatedComments.length, 1);
   assert.match(updatedComments[0]!, /### PR dev preview \(expired\)/);
   assert.match(updatedComments[0]!, /This PR was merged/);
   assert.ok(updatedComments[0]!.includes("npm install -g @rbbtsn0w/adg@latest"));
+
+  // Reopened PR skips stale closed-event cleanup without deleting assets or expiring comments.
+  const reopenedDeletes: number[] = [];
+  const reopenedUpdates: string[] = [];
+  const reopenedGithub = {
+    ...github,
+    rest: {
+      ...github.rest,
+      pulls: { get: async () => ({ data: { state: "open", merged: false, head: { sha } } }) },
+      repos: {
+        ...github.rest.repos,
+        deleteReleaseAsset: async ({ asset_id }: { asset_id: number }) => { reopenedDeletes.push(asset_id); },
+      },
+      issues: {
+        ...github.rest.issues,
+        updateComment: async ({ body }: { body: string }) => { reopenedUpdates.push(body); },
+      },
+    },
+  };
+  await run(reopenedGithub, {
+    repo: { owner: "example", repo: "adg" },
+    payload: { pull_request: { number: 233, merged: false, head: { sha } } },
+  }, { notice() {} });
+  assert.deepEqual(reopenedDeletes, []);
+  assert.deepEqual(reopenedUpdates, []);
 });
 
 test("the registry preview publisher selects an uploaded artifact after a comment-only rerun", async () => {
@@ -440,8 +553,11 @@ test("the released preview card lists and gives commands for available registrie
     assert.equal(cards.length, (npm || mirror) && !stale ? 1 : 0);
     if (cards.length === 0) continue;
     const card = cards[0]!;
-    assert.ok(card.startsWith(`<!-- adg-pr-dev-preview -->\n<!-- verified-registry-preview:${head} -->\n### PR dev preview (published to npm)\n`),
-      "the published preview header should lead the card");
+    const expectedHeading = npm
+      ? "### PR dev preview (published to npm)"
+      : "### PR dev preview (published to GitHub Packages)";
+    assert.ok(card.startsWith(`<!-- adg-pr-dev-preview -->\n<!-- verified-registry-preview:${head} -->\n${expectedHeading}\n`),
+      "the published preview header should match available registries");
     const tryHeading = "#### Quick try (zero install)";
     const switchHeading = "#### Install globally (and revert when done)";
     const detailsHeading = "<summary>Registry status, `next` channel, and build archive checksum</summary>";
@@ -465,6 +581,8 @@ test("the released preview card lists and gives commands for available registrie
     assert.match(card.slice(detailsAt), /any PR/);
     assert.ok(card.includes("/commit/" + head));
     assert.ok(card.includes("/actions/runs/11/artifacts/7"));
+    assert.ok(card.includes(", extract it, and run "));
+    assert.ok(card.includes("inside the extracted folder."));
     assert.equal(card.includes("| **npm** |"), npm);
     assert.equal(card.includes("| **GitHub Packages** |"), mirror);
     assert.equal(card.includes(`npx @rbbtsn0w/adg@${version} --version`), npm);
