@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { SpanKind, SpanStatusCode, type Attributes, type Span } from "@opentelemetry/api";
@@ -854,6 +854,19 @@ test("maybeShowTelemetryNotice prints once on interactive first run and respects
     false,
   );
   assert.equal(secondOutput, "");
+
+  // Existing marker claimed by another process is preserved and suppresses notice
+  const racedEnv: NodeJS.ProcessEnv = { ...baseEnv, XDG_STATE_HOME: join(root, "state-raced") };
+  const racedMarker = telemetryNoticePath(racedEnv);
+  mkdirSync(dirname(racedMarker), { recursive: true });
+  writeFileSync(racedMarker, "claimed-by-other\n", "utf8");
+  let racedOutput = "";
+  assert.equal(
+    maybeShowTelemetryNotice({ env: racedEnv, argv: ["plugins", "list"], isTTY: true, write: (s) => { racedOutput += s; } }),
+    false,
+  );
+  assert.equal(racedOutput, "");
+  assert.equal(readFileSync(racedMarker, "utf8"), "claimed-by-other\n");
 });
 
 test("OTLPTraceExporter sends protobuf serialized payloads with application/x-protobuf content type", async () => {

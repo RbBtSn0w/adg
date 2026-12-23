@@ -242,9 +242,10 @@ export function maybeShowTelemetryNotice(options: TelemetryNoticeOptions = {}): 
 
   try {
     mkdirSync(dirname(markerPath), { recursive: true });
-    writeFileSync(markerPath, "1\n", "utf8");
+    writeFileSync(markerPath, "1\n", { encoding: "utf8", flag: "wx" });
   } catch {
-    // Never fail CLI execution or spam on read-only filesystems.
+    // Another first-run process already claimed the marker, or the filesystem
+    // is read-only. Never fail CLI execution or duplicate/spam the notice.
     return false;
   }
 

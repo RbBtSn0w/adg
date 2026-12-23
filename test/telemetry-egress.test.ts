@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { Worker } from "node:worker_threads";
 
@@ -245,14 +245,19 @@ test("CLI first-run telemetry notice prints once when enabled and is suppressed 
   // 5. Resolved query format (e.g. ADG_QUERY_FORMAT=quiet/json) suppresses notice and marker.
   for (const queryFormat of ["quiet", "json"] as const) {
     const queryState = join(root, `state-query-${queryFormat}`);
+    const queryHome = join(root, `home-query-${queryFormat}`);
+    mkdirSync(queryHome, { recursive: true });
     const queryRun = spawnAdg(["query", "plugins", "list"], {
       isolationRoot: root,
       cwd: root,
       timeout: 10_000,
       env: {
         ...baseTelemetryEnv(queryState, collector.endpoint),
+        HOME: queryHome,
+        USERPROFILE: queryHome,
         ADG_TELEMETRY_NOTICE_FORCE: "1",
         ADG_QUERY_FORMAT: queryFormat,
+        ADG_QUERY_TARGET: "none",
       },
     });
     assert.ifError(queryRun.result.error);

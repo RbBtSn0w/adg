@@ -145,12 +145,151 @@ export function buildAnalyticsDataPoint(request, response) {
 }
 
 /**
+ * Resolves an optional OTLP/HTTP JSON trace endpoint from env, respecting
+ * standard telemetry opt-out flags. Never defaults to the CLI protobuf gateway.
+ *
+ * @param {Record<string, unknown> | undefined} env
+ * @returns {string | null}
+ */
+export function resolveOtelTracesEndpoint(env) {
+  if (!env) return null;
+  if (
+    env.OTEL_SDK_DISABLED === "true" ||
+    env.DISABLE_TELEMETRY === "1" ||
+    env.DO_NOT_TRACK === "1"
+  ) {
+    return null;
+  }
+  const raw =
+    typeof env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT === "string" &&
+    env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT.trim()
+      ? env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT.trim()
+      : typeof env.OTEL_EXPORTER_OTLP_ENDPOINT === "string" &&
+          env.OTEL_EXPORTER_OTLP_ENDPOINT.trim()
+        ? env.OTEL_EXPORTER_OTLP_ENDPOINT.trim()
+        : "";
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    const path = url.pathname.replace(/\/+$/, "");
+    url.pathname = path.endsWith("/v1/traces") ? path : `${path}/v1/traces`;
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Generates lowercase hex trace/span IDs using Web Crypto.
+ *
+ * @param {number} byteLength
+ * @returns {string}
+ */
+function randomHex(byteLength) {
+  const bytes = new Uint8Array(byteLength);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Builds a privacy-safe OTLP/HTTP JSON ExportTraceServiceRequest payload for
+ * the analytics recording outcome (no IP, Cookie, UA, query, or raw errors).
+ *
+ * @param {{
+ *   event?: string,
+ *   route?: string,
+ *   status?: number,
+ *   outcome: "recorded" | "skipped" | "error",
+ *   startTimeMs: number,
+ *   endTimeMs: number,
+ * }} input
+ * @returns {Record<string, unknown>}
+ */
+export function buildAnalyticsOtelPayload(input) {
+  const attributes = [
+    { key: "adg.analytics.outcome", value: { stringValue: input.outcome } },
+  ];
+  if (input.event) {
+    attributes.push({ key: "adg.analytics.event", value: { stringValue: input.event } });
+  }
+  if (input.route) {
+    attributes.push({ key: "adg.analytics.route", value: { stringValue: input.route } });
+  }
+  if (typeof input.status === "number") {
+    attributes.push({ key: "http.response.status_code", value: { intValue: String(input.status) } });
+  }
+  if (input.outcome === "error") {
+    attributes.push({ key: "error.type", value: { stringValue: "analytics_write_failed" } });
+  }
+
+  const startNano = `${BigInt(Math.trunc(input.startTimeMs)) * 1_000_000n}`;
+  const endNano = `${BigInt(Math.max(Math.trunc(input.endTimeMs), Math.trunc(input.startTimeMs))) * 1_000_000n}`;
+
+  return {
+    resourceSpans: [
+      {
+        resource: {
+          attributes: [
+            { key: "service.name", value: { stringValue: "adg-marketing-site" } },
+          ],
+        },
+        scopeSpans: [
+          {
+            scope: { name: "adg.marketing.analytics" },
+            spans: [
+              {
+                traceId: randomHex(16),
+                spanId: randomHex(8),
+                name: "adg.marketing.analytics",
+                kind: 1, // SPAN_KIND_INTERNAL
+                startTimeUnixNano: startNano,
+                endTimeUnixNano: endNano,
+                attributes,
+                status: input.outcome === "error" ? { code: 2 } : { code: 1 },
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+}
+
+/**
+ * Exports an OTLP/HTTP JSON trace payload fail-open without affecting responses.
+ *
+ * @param {string} endpoint
+ * @param {Record<string, unknown>} payload
+ * @returns {Promise<void>}
+ */
+async function exportOtelPayload(endpoint, payload) {
+  try {
+    await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    // Fail-open: telemetry export must never impact static asset delivery.
+  }
+}
+
+/**
  * Cloudflare Pages Functions middleware entry point.
  *
  * @param {{
  *   request: Request & { cf?: { country?: unknown } },
- *   env?: { ADG_ANALYTICS?: { writeDataPoint?: (point: unknown) => void } },
+ *   env?: {
+ *     ADG_ANALYTICS?: { writeDataPoint?: (point: unknown) => void },
+ *     OTEL_EXPORTER_OTLP_TRACES_ENDPOINT?: string,
+ *     OTEL_EXPORTER_OTLP_ENDPOINT?: string,
+ *     OTEL_SDK_DISABLED?: string,
+ *     DISABLE_TELEMETRY?: string,
+ *     DO_NOT_TRACK?: string,
+ *   },
  *   next: () => Promise<Response>,
+ *   waitUntil?: (promise: Promise<unknown>) => void,
  * }} context
  * @returns {Promise<Response>}
  */
@@ -158,17 +297,49 @@ export async function onRequest(context) {
   const response = await context.next();
 
   const analytics = context.env?.ADG_ANALYTICS;
-  if (!analytics || typeof analytics.writeDataPoint !== "function") {
+  const otelEndpoint = resolveOtelTracesEndpoint(context.env);
+  const hasAnalytics = Boolean(analytics && typeof analytics.writeDataPoint === "function");
+
+  if (!hasAnalytics && !otelEndpoint) {
     return response;
   }
 
+  const startTimeMs = Date.now();
+  let classified = null;
+  let outcome = "skipped";
+
   try {
-    const dataPoint = buildAnalyticsDataPoint(context.request, response);
-    if (dataPoint) {
-      analytics.writeDataPoint(dataPoint);
+    classified = classifyEvent(context.request);
+    if (hasAnalytics) {
+      const dataPoint = buildAnalyticsDataPoint(context.request, response);
+      if (dataPoint) {
+        analytics.writeDataPoint(dataPoint);
+        outcome = "recorded";
+      }
     }
   } catch {
-    // Never fail or alter static asset delivery if analytics recording throws.
+    outcome = "error";
+    console.error(JSON.stringify({
+      name: "adg.marketing.analytics",
+      outcome: "error",
+      error_type: "analytics_write_failed",
+      event: classified?.event ?? "unknown",
+    }));
+  }
+
+  if (otelEndpoint && (outcome === "recorded" || outcome === "error")) {
+    const payload = buildAnalyticsOtelPayload({
+      event: classified?.event,
+      route: classified?.path,
+      status: response?.status,
+      outcome,
+      startTimeMs,
+      endTimeMs: Date.now(),
+    });
+    const exportPromise = exportOtelPayload(otelEndpoint, payload);
+    if (typeof context.waitUntil === "function") {
+      context.waitUntil(exportPromise);
+    }
   }
 
   return response;

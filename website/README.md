@@ -97,6 +97,16 @@ relaxing `Content-Security-Policy: ... script-src 'none'`.
   during local preview or before the binding is added in Cloudflare Dashboard),
   or if `writeDataPoint` throws, the middleware passes the static asset response
   through unchanged.
+- **Optional OpenTelemetry outcome export:** When `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`
+  (or `OTEL_EXPORTER_OTLP_ENDPOINT`) is configured in the Pages environment and
+  opt-out variables (`DO_NOT_TRACK=1`, `DISABLE_TELEMETRY=1`,
+  `OTEL_SDK_DISABLED=true`) are unset, the middleware emits a fail-open
+  OTLP/HTTP JSON span (`adg.marketing.analytics`) via `context.waitUntil` with
+  low-cardinality outcome attributes only (`adg.analytics.outcome`,
+  `adg.analytics.event`, `adg.analytics.route`, `http.response.status_code`, and
+  `error.type: "analytics_write_failed"` on write failure). Failures also emit a
+  sanitized structured `console.error` entry with no raw error message or
+  request PII.
 
 ### Cloudflare Dashboard manual checklist
 
