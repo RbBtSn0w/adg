@@ -261,10 +261,11 @@ jobs:
           if [ -f "$preview/stable-baseline.txt" ]; then
             stable_baseline="$(cat "$preview/stable-baseline.txt")"
           fi
-          asset_name="$(node --input-type=module -e '
-            import { previewAssetName } from process.argv[1];
-            process.stdout.write(previewAssetName(process.argv[2], process.argv[3]));
-          ' "$tools/card.mjs" "$PR_NUMBER" "$commit")"
+          asset_name="$(CARD_MODULE="$tools/card.mjs" node --input-type=module -e '
+            import { pathToFileURL } from "node:url";
+            const { previewAssetName } = await import(pathToFileURL(process.env.CARD_MODULE).href);
+            process.stdout.write(previewAssetName(process.argv[1], process.argv[2]));
+          ' "$PR_NUMBER" "$commit")"
           download_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/pr-preview/${asset_name}"
           payload="$(node -e '
             const [repository, prNumber, version, headSha, stableBaseline, runId, attempt, artifactId, artifactName, artifactUrl, sha256, downloadUrl, serverUrl] = process.argv.slice(1);

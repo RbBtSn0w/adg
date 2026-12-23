@@ -132,6 +132,8 @@ test("PR previews package the exact head after CI and expose only a verification
   assert.match(steps[upload].with.name, /github.event.pull_request.head.sha/);
   assert.match(steps[upload].with.name, /github.run_attempt/);
   const panel = steps.at(-1).run;
+  assert.match(panel, /await import\(pathToFileURL\(process\.env\.CARD_MODULE\)\.href\)/);
+  assert.doesNotMatch(panel, /import\s+\{[^}]+\}\s+from\s+process\.argv/);
   assert.match(panel, /card\.mjs"\s+artifact/);
   assert.match(panel, /card\.mjs"\s+direct/);
   assert.match(panel, /GITHUB_STEP_SUMMARY/);
