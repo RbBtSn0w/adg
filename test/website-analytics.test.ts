@@ -370,6 +370,10 @@ test("emits privacy-safe OTLP/HTTP JSON spans when configured and respects opt-o
     `${endpoint}/v1/traces`,
   );
   assert.equal(
+    middleware.resolveOtelTracesEndpoint({ OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: `${endpoint}/ingest` }),
+    `${endpoint}/ingest`,
+  );
+  assert.equal(
     middleware.resolveOtelTracesEndpoint({ OTEL_EXPORTER_OTLP_ENDPOINT: endpoint, DO_NOT_TRACK: "1" }),
     null,
   );
@@ -459,7 +463,29 @@ test("emits privacy-safe OTLP/HTTP JSON spans when configured and respects opt-o
     { key: "error.type", value: { stringValue: "analytics_write_failed" } },
   ]);
 
-  // 3. Opt-out prevents OTLP export.
+  // 3. Unbound ADG_ANALYTICS still exports honest "skipped" span for tracked 2xx/3xx events.
+  const skippedPending: Promise<unknown>[] = [];
+  await middleware.onRequest({
+    request: makeRequest("https://adg.rbbtsn0w.me/"),
+    env: {
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: `${endpoint}/ingest`,
+    },
+    next: async () => new Response("ok", { status: 200 }),
+    waitUntil: (p) => skippedPending.push(p),
+  });
+  await Promise.all(skippedPending);
+  assert.equal(received.length, 3);
+  assert.equal(received[2]!.url, "/ingest");
+  const skippedSpan = JSON.parse(received[2]!.body).resourceSpans[0].scopeSpans[0].spans[0];
+  assert.equal(skippedSpan.status.code, 1);
+  assert.deepEqual(skippedSpan.attributes, [
+    { key: "adg.analytics.outcome", value: { stringValue: "skipped" } },
+    { key: "adg.analytics.event", value: { stringValue: "page_view" } },
+    { key: "adg.analytics.route", value: { stringValue: "/" } },
+    { key: "http.response.status_code", value: { intValue: "200" } },
+  ]);
+
+  // 4. Opt-out prevents OTLP export.
   const optOutPending: Promise<unknown>[] = [];
   await middleware.onRequest({
     request: makeRequest("https://adg.rbbtsn0w.me/"),
@@ -473,5 +499,5 @@ test("emits privacy-safe OTLP/HTTP JSON spans when configured and respects opt-o
   });
   await Promise.all(optOutPending);
   assert.equal(optOutPending.length, 0);
-  assert.equal(received.length, 2);
+  assert.equal(received.length, 3);
 });

@@ -160,20 +160,23 @@ export function resolveOtelTracesEndpoint(env) {
   ) {
     return null;
   }
-  const raw =
-    typeof env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT === "string" &&
-    env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT.trim()
+  const tracesRaw =
+    typeof env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT === "string"
       ? env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT.trim()
-      : typeof env.OTEL_EXPORTER_OTLP_ENDPOINT === "string" &&
-          env.OTEL_EXPORTER_OTLP_ENDPOINT.trim()
-        ? env.OTEL_EXPORTER_OTLP_ENDPOINT.trim()
-        : "";
+      : "";
+  const genericRaw =
+    typeof env.OTEL_EXPORTER_OTLP_ENDPOINT === "string"
+      ? env.OTEL_EXPORTER_OTLP_ENDPOINT.trim()
+      : "";
+  const raw = tracesRaw || genericRaw;
   if (!raw) return null;
   try {
     const url = new URL(raw);
     if (url.protocol !== "http:" && url.protocol !== "https:") return null;
-    const path = url.pathname.replace(/\/+$/, "");
-    url.pathname = path.endsWith("/v1/traces") ? path : `${path}/v1/traces`;
+    if (!tracesRaw) {
+      const path = url.pathname.replace(/\/+$/, "");
+      url.pathname = path.endsWith("/v1/traces") ? path : `${path}/v1/traces`;
+    }
     return url.toString();
   } catch {
     return null;
@@ -327,7 +330,14 @@ export async function onRequest(context) {
     }));
   }
 
-  if (otelEndpoint && (outcome === "recorded" || outcome === "error")) {
+  const isTrackedResponse = Boolean(
+    classified && response && response.status >= 200 && response.status < 400,
+  );
+  const shouldExportSpan = hasAnalytics
+    ? outcome === "recorded" || outcome === "error"
+    : isTrackedResponse;
+
+  if (otelEndpoint && shouldExportSpan) {
     const payload = buildAnalyticsOtelPayload({
       event: classified?.event,
       route: classified?.path,

@@ -790,6 +790,10 @@ test("sanitizeArgs preserves safe command skeletons across all top-level domains
     ["adg", "skills", "find", "[VALUE]"],
   );
   assert.deepEqual(
+    sanitizeArgs(["adg", "--dir", "plugins"]),
+    ["adg", "[FLAG]", "[VALUE]"],
+  );
+  assert.deepEqual(
     sanitizeArgs(["adg", "update", "--dry-run"]),
     ["adg", "update", "[FLAG]"],
   );

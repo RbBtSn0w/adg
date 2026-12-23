@@ -5,7 +5,7 @@ import { resourceFromAttributes } from "@opentelemetry/resources";
 import { SemanticResourceAttributes } from "@opentelemetry/semantic-conventions";
 import * as opentelemetry from "@opentelemetry/api";
 import { type Attributes, type Span, type Tracer } from "@opentelemetry/api";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, unlinkSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -240,12 +240,24 @@ export function maybeShowTelemetryNotice(options: TelemetryNoticeOptions = {}): 
   const markerPath = telemetryNoticePath(env);
   if (existsSync(markerPath)) return false;
 
+  let fd: number | undefined;
+  let created = false;
   try {
     mkdirSync(dirname(markerPath), { recursive: true });
-    writeFileSync(markerPath, "1\n", { encoding: "utf8", flag: "wx" });
+    fd = openSync(markerPath, "wx");
+    created = true;
+    writeSync(fd, "1\n", undefined, "utf8");
+    closeSync(fd);
+    fd = undefined;
   } catch {
+    if (fd !== undefined) {
+      try { closeSync(fd); } catch { /* ignore */ }
+    }
+    if (created) {
+      try { unlinkSync(markerPath); } catch { /* ignore */ }
+    }
     // Another first-run process already claimed the marker, or the filesystem
-    // is read-only. Never fail CLI execution or duplicate/spam the notice.
+    // is read-only / out of space. Never fail CLI execution or duplicate/spam.
     return false;
   }
 
@@ -346,15 +358,27 @@ export function sanitizeArgs(args: string[]): string[] {
       : executableName === "npm"
         ? new Set(["--prefix", "--workspace", "-w", "--userconfig", "--cache", "--registry"])
         : new Set();
+  const adgKnownDomains = new Set([
+    "plugin",
+    "plugins",
+    "skill",
+    "skills",
+    "update",
+    "query",
+    "recover",
+    "config",
+  ]);
+  const hasKnownAdgDomain = executableName === "adg" && adgKnownDomains.has(rest[0] ?? "");
   const adgMaxStructuralIndex =
-    executableName === "adg" &&
-    (
-      (rest[0] === "query" && (rest[1] === "plugins" || rest[1] === "skills")) ||
-      ((rest[0] === "plugins" || rest[0] === "plugin") &&
-        (rest[1] === "marketplace" || rest[1] === "mp" || rest[1] === "cache"))
-    )
-      ? 2
-      : 1;
+    !hasKnownAdgDomain
+      ? 0
+      : (
+            (rest[0] === "query" && (rest[1] === "plugins" || rest[1] === "skills")) ||
+            ((rest[0] === "plugins" || rest[0] === "plugin") &&
+              (rest[1] === "marketplace" || rest[1] === "mp" || rest[1] === "cache"))
+          )
+        ? 2
+        : 1;
   let commandPositionFound = false;
   let optionValueExpected = false;
   return [executableName ?? "", ...rest.map((arg, index) => {
