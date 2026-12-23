@@ -1,9 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
+import { pathToFileURL } from "node:url";
 import YAML from "yaml";
 
 test("configured semantic-release plugins render notes and preserve release classification", () => {
@@ -91,6 +93,7 @@ test("workflows pin third-party actions to immutable commits", () => {
   for (const file of [
     ".github/workflows/ci.yml",
     ".github/workflows/pr-preview-publish.yml",
+    ".github/workflows/pr-preview-cleanup.yml",
     ".github/workflows/release.yml",
     ".github/workflows/pr-commit-semantics.yml",
   ]) {
@@ -129,15 +132,19 @@ test("PR previews package the exact head after CI and expose only a verification
   assert.match(steps[upload].with.name, /github.event.pull_request.head.sha/);
   assert.match(steps[upload].with.name, /github.run_attempt/);
   const panel = steps.at(-1).run;
-  assert.match(panel, /Download the preview ZIP[\s\S]*Run without installing[\s\S]*npm exec --yes --package=\.\/adg-pr-preview\.tgz/);
-  assert.match(panel, /Install globally[\s\S]*npm install -g \.\/adg-pr-preview\.tgz/);
-  assert.match(panel, /<details>[\s\S]*gh run download[\s\S]*shasum -a 256 -c SHA256SUMS/);
+  assert.match(panel, /card\.mjs"\s+artifact/);
+  assert.match(panel, /card\.mjs"\s+direct/);
   assert.match(panel, /GITHUB_STEP_SUMMARY/);
+  assert.equal(preview.outputs.direct_card, "${{ steps.summary.outputs.direct_card }}");
+  assert.equal(preview.outputs.asset_name, "${{ steps.summary.outputs.asset_name }}");
+  assert.equal(preview.outputs.artifact_id, "${{ steps.preview.outputs.artifact-id }}");
+  assert.equal(preview.outputs.sha256, "${{ steps.summary.outputs.sha256 }}");
 });
 
-test("both preview card writers queue in the same per-PR group without replacing pending jobs", () => {
+test("all preview card writers queue in the same per-PR group without replacing pending jobs", () => {
   const ci = YAML.parse(readFileSync(".github/workflows/ci.yml", "utf8"));
   const publisher = YAML.parse(readFileSync(".github/workflows/pr-preview-publish.yml", "utf8"));
+  const cleanup = YAML.parse(readFileSync(".github/workflows/pr-preview-cleanup.yml", "utf8"));
   assert.deepEqual(ci.jobs["pr-preview-comment"].concurrency, {
     group: "adg-preview-card-${{ github.event.pull_request.number }}",
     queue: "max",
@@ -146,49 +153,168 @@ test("both preview card writers queue in the same per-PR group without replacing
     group: "adg-preview-card-${{ needs.publish.outputs.number }}",
     queue: "max",
   });
+  assert.deepEqual(cleanup.jobs.cleanup.concurrency, {
+    group: "adg-preview-card-${{ github.event.pull_request.number }}",
+    queue: "max",
+  });
 });
 
-test("PR preview announcements update one bot comment for the current head", async () => {
+test("PR preview announcements upload verified rolling release assets and update one bot comment", async () => {
   const workflow = YAML.parse(readFileSync(".github/workflows/ci.yml", "utf8"));
+  const cardMod = await import(pathToFileURL(resolve(".github/pr-preview/card.mjs")).href);
   const announcement = workflow.jobs["pr-preview-comment"];
   assert.ok(announcement, "CI must announce the preview in the PR conversation");
   assert.equal(announcement.needs, "pr-preview");
   assert.match(announcement.if, /head\.repo\.full_name == github\.repository/);
-  assert.deepEqual(announcement.permissions, { "pull-requests": "write" });
-  assert.equal(announcement.steps.length, 1);
-  assert.match(announcement.steps[0].uses, /^actions\/github-script@/);
-  const script = announcement.steps[0].with.script;
-  const run = new Function("github", "context", "core", "process", `return (async () => {${script}\n})();`);
-  const sha = "a".repeat(40);
-  const panel = `### PR dev preview\n\n- PR head commit: \`${sha}\`\n`;
-  const marker = "<!-- adg-pr-dev-preview -->";
-  const bot = { login: "github-actions[bot]" };
-  for (const [head, existing, expected] of [
-    [sha, { id: 9, body: marker, user: { login: "contributor" } }, "create"],
-    [sha, { id: 9, body: marker, user: bot }, "update"],
-    [sha, { id: 9, body: `${marker}\n<!-- verified-registry-preview:${sha} -->`, user: bot }, undefined],
-    [sha, { id: 9, body: `${marker}\n### 🚀 PR Dev Preview Released\n[commit](/commit/${sha})`, user: bot }, undefined],
-    [sha, { id: 9, body: `${marker}\n<!-- verified-registry-preview:${"b".repeat(40)} -->`, user: bot }, "update"],
-    ["b".repeat(40), { id: 9, body: marker, user: bot }, undefined],
-  ] as const) {
-    const writes: Array<{ verb: string; body: string; comment_id?: number }> = [];
-    const github = {
-      paginate: async () => [existing],
-      rest: {
-        pulls: { get: async () => ({ data: { state: "open", base: { ref: "main" }, head: { sha: head, repo: { full_name: "example/adg" } } } }) },
-        issues: {
-          listComments() {},
-          createComment: async (args: { body: string }) => writes.push({ verb: "create", ...args }),
-          updateComment: async (args: { body: string; comment_id: number }) => writes.push({ verb: "update", ...args }),
+  assert.deepEqual(announcement.permissions, { actions: "read", contents: "write", "pull-requests": "write" });
+  assert.equal(announcement.steps.length, 2);
+  assert.equal(
+    announcement.steps.some((step: { uses?: string }) => step.uses?.startsWith("actions/checkout@")),
+    false,
+    "pr-preview-comment must never check out PR code",
+  );
+  assert.match(announcement.steps[0].uses, /^actions\/download-artifact@/);
+  assert.match(announcement.steps[1].uses, /^actions\/github-script@/);
+  const script: string = announcement.steps[1].with.script;
+  assert.ok(script.includes(cardMod.PREVIEW_ASSET_RE.toString()), "ci.yml assetPattern must stay aligned with card.mjs");
+  const run = new Function("require", "github", "context", "core", "process", `return (async () => {${script}\n})();`);
+
+  const dir = mkdtempSync(join(tmpdir(), "adg-preview-comment-"));
+  const archiveBytes = Buffer.from("synthetic-tarball-payload");
+  const expectedSha256 = createHash("sha256").update(archiveBytes).digest("hex");
+  writeFileSync(join(dir, "adg-pr-preview.tgz"), archiveBytes);
+
+  try {
+    const sha = "a".repeat(40);
+    const assetName = cardMod.previewAssetName(197, sha);
+    const marker = cardMod.CARD_MARKER;
+    const directCard = `${marker}\n<!-- direct-preview:${sha} -->\n### PR dev preview\n`;
+    const bot = { login: "github-actions[bot]" };
+    const req = (id: string) => (id === "node:fs" ? { readFileSync } : id === "node:path" ? { join } : id === "node:crypto" ? { createHash } : undefined);
+
+    for (const [head, existing, existingAssets, expectedComment, expectedUpload, expectedDeletes] of [
+      [
+        sha,
+        { id: 9, body: marker, user: { login: "contributor" } },
+        [
+          { id: 101, name: "adg-pr-197-bbbbbbb.tgz", state: "uploaded", size: 12 },
+          { id: 102, name: "adg-pr-19-bbbbbbb.tgz", state: "uploaded", size: 12 },
+          { id: 103, name: "unrelated.tar.gz", state: "uploaded", size: 12 },
+        ],
+        "create",
+        true,
+        [101],
+      ],
+      [
+        sha,
+        { id: 9, body: marker, user: bot },
+        [{ id: 201, name: assetName, state: "uploaded", size: archiveBytes.length }],
+        "update",
+        false,
+        [],
+      ],
+      [
+        sha,
+        { id: 9, body: marker, user: bot },
+        [{ id: 202, name: assetName, state: "starter", size: 0 }],
+        "update",
+        true,
+        [202],
+      ],
+      [sha, { id: 9, body: `${marker}\n<!-- verified-registry-preview:${sha} -->`, user: bot }, [], undefined, false, []],
+      [sha, { id: 9, body: `${marker}\n### PR dev preview (published to npm)\n[commit](/commit/${sha})`, user: bot }, [], undefined, false, []],
+      [sha, { id: 9, body: `${marker}\n<!-- verified-registry-preview:${"b".repeat(40)} -->`, user: bot }, [], "update", true, []],
+      ["b".repeat(40), { id: 9, body: marker, user: bot }, [], undefined, false, []],
+    ] as const) {
+      const commentWrites: Array<{ verb: string; body: string; comment_id?: number }> = [];
+      const deletedAssets: number[] = [];
+      const uploadedAssets: string[] = [];
+      const github = {
+        paginate: async (method: unknown) => (method === github.rest.repos.listReleaseAssets ? [...existingAssets] : [existing]),
+        rest: {
+          pulls: { get: async () => ({ data: { state: "open", base: { ref: "main" }, head: { sha: head, repo: { full_name: "example/adg" } } } }) },
+          repos: {
+            getReleaseByTag: async () => ({ data: { id: 77 } }),
+            createRelease: async () => ({ data: { id: 77 } }),
+            listReleaseAssets() {},
+            deleteReleaseAsset: async ({ asset_id }: { asset_id: number }) => { deletedAssets.push(asset_id); },
+            uploadReleaseAsset: async ({ name }: { name: string }) => { uploadedAssets.push(name); },
+          },
+          issues: {
+            listComments() {},
+            createComment: async (args: { body: string }) => commentWrites.push({ verb: "create", ...args }),
+            updateComment: async (args: { body: string; comment_id: number }) => commentWrites.push({ verb: "update", ...args }),
+          },
         },
-      },
-    };
-    await run(github, { repo: { owner: "example", repo: "adg" }, issue: { number: 197 }, payload: { pull_request: { head: { sha } } } },
-      { notice() {} }, { env: { PREVIEW_PANEL: panel } });
-    assert.deepEqual(writes.map(write => write.verb), expected ? [expected] : []);
-    if (expected) assert.equal(writes[0]?.body, `${marker}\n${panel}`);
-    if (expected === "update") assert.equal(writes[0]?.comment_id, 9);
+      };
+      await run(
+        req,
+        github,
+        { repo: { owner: "example", repo: "adg" }, issue: { number: 197 }, payload: { pull_request: { head: { sha } } } },
+        { notice() {} },
+        { env: { PREVIEW_DIR: dir, ASSET_NAME: assetName, EXPECTED_SHA256: expectedSha256, DIRECT_CARD: directCard } },
+      );
+      assert.deepEqual(commentWrites.map(write => write.verb), expectedComment ? [expectedComment] : []);
+      assert.equal(uploadedAssets.length, expectedUpload ? 1 : 0);
+      assert.deepEqual(deletedAssets, [...expectedDeletes]);
+      if (expectedComment) assert.equal(commentWrites[0]?.body, directCard.trimEnd());
+      if (expectedComment === "update") assert.equal(commentWrites[0]?.comment_id, 9);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("PR preview cleanup deletes only the closed PR assets and marks the sticky comment expired", async () => {
+  const workflow = YAML.parse(readFileSync(".github/workflows/pr-preview-cleanup.yml", "utf8"));
+  const cardMod = await import(pathToFileURL(resolve(".github/pr-preview/card.mjs")).href);
+  assert.deepEqual(workflow.on, { pull_request: { types: ["closed"] } });
+  const job = workflow.jobs.cleanup;
+  assert.match(job.if, /head\.repo\.full_name == github\.repository/);
+  assert.deepEqual(job.permissions, { contents: "write", "pull-requests": "write" });
+  assert.equal(
+    job.steps.some((step: { uses?: string }) => step.uses?.startsWith("actions/checkout@")),
+    false,
+    "cleanup job must not check out PR code",
+  );
+  const script: string = job.steps[0].with.script;
+  assert.ok(script.includes(cardMod.PREVIEW_ASSET_RE.toString()), "cleanup assetPattern must stay aligned with card.mjs");
+  const run = new Function("github", "context", `return (async () => {${script}\n})();`);
+
+  const deletedAssets: number[] = [];
+  const updatedComments: string[] = [];
+  const sha = "c".repeat(40);
+  const github = {
+    paginate: async (method: unknown) => (
+      method === github.rest.repos.listReleaseAssets
+        ? [
+          { id: 1, name: "adg-pr-233-aaaaaaa.tgz" },
+          { id: 2, name: "adg-pr-23-aaaaaaa.tgz" },
+          { id: 3, name: "rbbtsn0w-adg-1.1.0.tgz" },
+        ]
+        : [{ id: 55, user: { login: "github-actions[bot]" }, body: `${cardMod.CARD_MARKER}\n### PR dev preview` }]
+    ),
+    rest: {
+      repos: {
+        getReleaseByTag: async () => ({ data: { id: 77 } }),
+        listReleaseAssets() {},
+        deleteReleaseAsset: async ({ asset_id }: { asset_id: number }) => { deletedAssets.push(asset_id); },
+      },
+      issues: {
+        listComments() {},
+        updateComment: async ({ body }: { body: string }) => { updatedComments.push(body); },
+      },
+    },
+  };
+  await run(github, {
+    repo: { owner: "example", repo: "adg" },
+    payload: { pull_request: { number: 233, merged: true, head: { sha } } },
+  });
+  assert.deepEqual(deletedAssets, [1]);
+  assert.equal(updatedComments.length, 1);
+  assert.match(updatedComments[0]!, /### PR dev preview \(expired\)/);
+  assert.match(updatedComments[0]!, /This PR was merged/);
+  assert.ok(updatedComments[0]!.includes("npm install -g @rbbtsn0w/adg@latest"));
 });
 
 test("the registry preview publisher selects an uploaded artifact after a comment-only rerun", async () => {
@@ -312,15 +438,16 @@ test("the released preview card lists and gives commands for available registrie
     assert.equal(cards.length, (npm || mirror) && !stale ? 1 : 0);
     if (cards.length === 0) continue;
     const card = cards[0]!;
-    assert.ok(card.startsWith(`<!-- adg-pr-dev-preview -->\n<!-- verified-registry-preview:${head} -->\n### 🚀 PR Dev Preview Released\n\n#### Try this PR\n`),
-      "the exact-version trial should be the first section");
-    const switchHeading = "#### Switch your global ADG to this PR";
-    const channelHeading = "#### Follow the repository preview channel";
+    assert.ok(card.startsWith(`<!-- adg-pr-dev-preview -->\n<!-- verified-registry-preview:${head} -->\n### PR dev preview (published to npm)\n`),
+      "the published preview header should lead the card");
+    const tryHeading = "#### Quick try (zero install)";
+    const switchHeading = "#### Install globally (and revert when done)";
+    const detailsHeading = "<summary>Registry status, `next` channel, and build archive checksum</summary>";
+    const tryAt = card.indexOf(tryHeading);
     const switchAt = card.indexOf(switchHeading);
-    const channelAt = card.indexOf(channelHeading);
-    const detailsAt = card.indexOf("| Registry |");
-    assert.ok(switchAt > 0 && channelAt > switchAt && detailsAt > channelAt,
-      "the switch and channel guidance should precede registry details");
+    const detailsAt = card.indexOf(detailsHeading);
+    assert.ok(tryAt > 0 && switchAt > tryAt && detailsAt > switchAt,
+      "quick try and global install/revert should precede collapsed registry details");
     const spec = `@rbbtsn0w/adg@${version}`;
     const trial = npm
       ? `npx ${spec} --version`
@@ -328,11 +455,12 @@ test("the released preview card lists and gives commands for available registrie
     const switchCommand = npm
       ? `adg update --tag ${version}`
       : `NPM_CONFIG_USERCONFIG="$preview_config" npm install -g ${spec}`;
-    assert.ok(card.slice(0, switchAt).includes(trial));
-    assert.ok(card.slice(switchAt, channelAt).includes(switchCommand));
-    assert.doesNotMatch(card.slice(0, channelAt), /adg update --dev|@rbbtsn0w\/adg@next/);
-    assert.match(card.slice(channelAt, detailsAt), /`adg update --dev` follows the shared `next` tag/);
-    assert.match(card.slice(channelAt, detailsAt), /any PR/);
+    assert.ok(card.slice(tryAt, switchAt).includes(trial));
+    assert.ok(card.slice(switchAt, detailsAt).includes(switchCommand));
+    assert.ok(card.slice(switchAt, detailsAt).includes("npm install -g @rbbtsn0w/adg@latest"));
+    assert.doesNotMatch(card.slice(0, detailsAt), /adg update --dev|@rbbtsn0w\/adg@next/);
+    assert.match(card.slice(detailsAt), /`adg update --dev` follows the shared `next` tag/);
+    assert.match(card.slice(detailsAt), /any PR/);
     assert.ok(card.includes("/commit/" + head));
     assert.ok(card.includes("/actions/runs/11/artifacts/7"));
     assert.equal(card.includes("| **npm** |"), npm);
@@ -340,7 +468,7 @@ test("the released preview card lists and gives commands for available registrie
     assert.equal(card.includes(`npx @rbbtsn0w/adg@${version} --version`), npm);
     assert.equal(card.includes(`adg update --tag ${version}`), npm);
     assert.equal(card.includes("`read:packages`"), !npm && mirror);
-    assert.equal(card.includes(`<summary>Install this version directly with npm</summary>`), npm);
+    assert.equal(card.includes(`<summary>Install this exact version directly with npm</summary>`), npm);
     assert.equal(card.includes("@rbbtsn0w:registry=https://npm.pkg.github.com"), !npm && mirror);
     assert.doesNotMatch(card, /--registry=https:\/\/npm\.pkg\.github\.com/);
     assert.equal(card.includes(`| **npm** | \`${spec}\` | Observed pointing here |`), npm);

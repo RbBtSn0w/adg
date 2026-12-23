@@ -1,0 +1,81 @@
+name: Cleanup PR dev preview
+
+on:
+  pull_request:
+    types: [closed]
+
+permissions: {}
+
+jobs:
+  cleanup:
+    name: Remove closed PR preview asset
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    concurrency:
+      group: adg-preview-card-${{ github.event.pull_request.number }}
+      queue: max
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Delete PR preview assets and expire comment
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const marker = '<!-- adg-pr-dev-preview -->';
+            const releaseTag = 'pr-preview';
+            const assetPattern = /^adg-pr-([1-9]\d*)-([a-f0-9]{7})\.tgz$/;
+            const { owner, repo } = context.repo;
+            const pr = context.payload.pull_request;
+            const issue_number = pr.number;
+            const headSha = pr.head?.sha || '';
+            const merged = Boolean(pr.merged);
+
+            let release = null;
+            try {
+              const res = await github.rest.repos.getReleaseByTag({ owner, repo, tag: releaseTag });
+              release = res.data;
+            } catch (error) {
+              if (error?.status !== 404) throw error;
+            }
+
+            if (release) {
+              const assets = await github.paginate(github.rest.repos.listReleaseAssets, {
+                owner, repo, release_id: release.id, per_page: 100,
+              });
+              for (const asset of assets) {
+                const match = assetPattern.exec(asset.name);
+                if (!match || match[1] !== String(issue_number)) continue;
+                await github.rest.repos.deleteReleaseAsset({ owner, repo, asset_id: asset.id });
+              }
+            }
+
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner, repo, issue_number, per_page: 100,
+            });
+            const existing = comments.find(comment =>
+              comment.user?.login === 'github-actions[bot]' && comment.body?.startsWith(marker));
+            if (!existing) return;
+
+            const shortSha = /^[a-f0-9]{40}$/.test(headSha) ? headSha.slice(0, 7) : '';
+            const commitPart = shortSha
+              ? ' (last head commit [`' + shortSha + '`](https://github.com/' + owner + '/' + repo + '/commit/' + headSha + '))'
+              : '';
+            const stateText = merged ? 'merged' : 'closed';
+            const body = [
+              marker,
+              '<!-- pr-preview-expired -->',
+              '### PR dev preview (expired)',
+              '',
+              'This PR was ' + stateText + commitPart + ' and its rolling preview tarball has been removed.',
+              '',
+              'To switch back to the latest stable release:',
+              '',
+              '```bash',
+              'npm install -g @rbbtsn0w/adg@latest',
+              '```',
+            ].join('\n');
+
+            if (existing.body !== body) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+            }

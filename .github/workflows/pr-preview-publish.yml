@@ -307,13 +307,21 @@ jobs:
             const switchCommand = npmAvailable
               ? 'adg update --tag ' + VERSION
               : scopedConfig + 'npm install -g ' + spec;
+            const shortSha = PR_HEAD.slice(0, 7);
+            const verifyCmd = 'if command -v sha256sum >/dev/null 2>&1; then sha256sum -c SHA256SUMS; else shasum -a 256 -c SHA256SUMS; fi';
             const lines = [
-              marker, '<!-- verified-registry-preview:' + PR_HEAD + ' -->', '### 🚀 PR Dev Preview Released', '',
-              '#### Try this PR', '',
+              marker,
+              '<!-- verified-registry-preview:' + PR_HEAD + ' -->',
+              '### PR dev preview (published to npm)',
+              '',
+              'Version `' + VERSION + '` is live for commit [`' + shortSha + '`](' + root + '/commit/' + PR_HEAD + ').',
+              '',
+              '#### Quick try (zero install)',
+              '',
             ];
             if (!npmAvailable) {
               lines.push(
-                'Set `GH_PACKAGES_TOKEN` to a token with `read:packages`. This temporary config routes the `@rbbtsn0w` scope to GitHub Packages and leaves npmjs as the default registry.', '',
+                'Set `GH_PACKAGES_TOKEN` to a token with `read:packages`. This temporary config routes `@rbbtsn0w` to GitHub Packages and leaves npmjs as the default registry.', '',
                 '```bash', 'preview_config="$(mktemp)"',
                 "printf '%s\\n' 'registry=https://registry.npmjs.org' '@rbbtsn0w:registry=https://npm.pkg.github.com' '//npm.pkg.github.com/:_authToken=${GH_PACKAGES_TOKEN}' > \"$preview_config\"",
                 '```', '',
@@ -321,25 +329,28 @@ jobs:
             }
             lines.push(
               '```bash', tryCommand, '```', '',
-              '#### Switch your global ADG to this PR', '',
-              '```bash', switchCommand, '```', '',
+              '#### Install globally (and revert when done)', '',
+              '```bash', switchCommand, '# Switch back to latest stable anytime:', 'npm install -g @rbbtsn0w/adg@latest', '```', '',
             );
             if (npmAvailable) {
               lines.push(
-                '<details>', '<summary>Install this version directly with npm</summary>', '',
+                '<details>', '<summary>Install this exact version directly with npm</summary>', '',
                 '```bash', 'npm install -g ' + spec, '```', '', '</details>', '',
               );
             }
             lines.push(
-              '#### Follow the repository preview channel', '',
+              '<details>',
+              '<summary>Registry status, `next` channel, and build archive checksum</summary>',
+              '',
               '`adg update --dev` follows the shared `next` tag on your configured registry. A preview published from any PR can move that tag.', '',
-              '| Registry | Package / Version | next at read-back |', '| --- | --- | --- |',
+              '| Registry | Package / Version | `next` at read-back |', '| --- | --- | --- |',
               ...rows, '',
-              'PR head commit [`' + PR_HEAD + '`](' + root + '/commit/' + PR_HEAD + ')', '',
-              '[Download the verified build archive](' + artifact + ') (available for 14 days).', '',
-              'Run `' + SOURCE_RUN_ID + '` · packaging attempt `' + ATTEMPT + '` · artifact `' + ARTIFACT_ID + '`', '',
-              'After extracting the ZIP, run `shasum -a 256 -c SHA256SUMS` before installing the archive.', '',
-              'SHA-256 `' + SHA256 + '`',
+              '- PR head commit: [`' + PR_HEAD + '`](' + root + '/commit/' + PR_HEAD + ')',
+              '- [Download the verified build archive](' + artifact + ') (available for 14 days); verify with `' + verifyCmd + '`',
+              '- Run `' + SOURCE_RUN_ID + '` · packaging attempt `' + ATTEMPT + '` · artifact `' + ARTIFACT_ID + '`',
+              '- SHA-256: `' + SHA256 + '`',
+              '',
+              '</details>',
             );
             const body = lines.join('\n');
             if (existing?.body === body) return;
