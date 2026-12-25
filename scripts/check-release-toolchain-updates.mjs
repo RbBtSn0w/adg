@@ -31,38 +31,63 @@ export function evaluateToolchainPins({ nodePin, npmPin, nodeReleases, npmDistTa
   const currentNpm = parseStableSemver(npmPin);
   if (!currentNpm) throw new Error(`Invalid npm pin: ${JSON.stringify(npmPin)}`);
 
-  const nodeInMajor = (Array.isArray(nodeReleases) ? nodeReleases : [])
-    .map(entry => ({ parsed: parseStableSemver(entry?.version), security: Boolean(entry?.security) }))
+  if (!Array.isArray(nodeReleases)) {
+    throw new Error('Invalid Node release index: expected an array');
+  }
+  const nodeInMajor = nodeReleases
+    .filter(entry => entry && typeof entry === 'object' && !Array.isArray(entry))
+    .map(entry => ({ parsed: parseStableSemver(entry.version), security: entry.security }))
     .filter(entry => entry.parsed && entry.parsed.major === currentNode.major);
+  if (nodeInMajor.length === 0) {
+    throw new Error(`Invalid Node release index: no valid releases found for major v${currentNode.major}`);
+  }
+  for (const entry of nodeInMajor) {
+    if (typeof entry.security !== 'boolean') {
+      throw new Error(`Invalid Node release metadata for v${entry.parsed.raw}: expected boolean security flag`);
+    }
+  }
 
-  let latestNodeInMajor = currentNode;
+  let latestNodeInMajor = nodeInMajor[0].parsed;
   let securityUpdateAvailable = false;
   for (const entry of nodeInMajor) {
     if (compareSemver(entry.parsed, latestNodeInMajor) > 0) latestNodeInMajor = entry.parsed;
     if (entry.security && compareSemver(entry.parsed, currentNode) > 0) securityUpdateAvailable = true;
   }
 
-  const tags = npmDistTags && typeof npmDistTags === 'object' ? npmDistTags : {};
+  if (!npmDistTags || typeof npmDistTags !== 'object' || Array.isArray(npmDistTags)) {
+    throw new Error('Invalid npm dist-tags: expected an object');
+  }
+  const tags = npmDistTags;
+  const latestOverallNpm = parseStableSemver(tags.latest);
   const npmMajorCandidates = [
     tags[`latest-${currentNpm.major}`],
     tags[`next-${currentNpm.major}`],
   ]
     .map(parseStableSemver)
     .filter(parsed => parsed && parsed.major === currentNpm.major);
-
-  let latestNpmInMajor = currentNpm;
-  for (const candidate of npmMajorCandidates) {
-    if (compareSemver(candidate, latestNpmInMajor) > 0) latestNpmInMajor = candidate;
+  if (latestOverallNpm && latestOverallNpm.major === currentNpm.major) {
+    npmMajorCandidates.push(latestOverallNpm);
   }
-  const latestOverallNpm = parseStableSemver(tags.latest);
-  if (latestOverallNpm && latestOverallNpm.major === currentNpm.major && compareSemver(latestOverallNpm, latestNpmInMajor) > 0) {
-    latestNpmInMajor = latestOverallNpm;
+  if (!latestOverallNpm && npmMajorCandidates.length === 0) {
+    throw new Error(`Invalid npm dist-tags: no usable version found for latest or major ${currentNpm.major}`);
+  }
+
+  const inMajorDataAvailable = npmMajorCandidates.length > 0;
+  let latestNpmInMajor = null;
+  if (inMajorDataAvailable) {
+    latestNpmInMajor = npmMajorCandidates[0];
+    for (const candidate of npmMajorCandidates.slice(1)) {
+      if (compareSemver(candidate, latestNpmInMajor) > 0) latestNpmInMajor = candidate;
+    }
   }
 
   const npmOverallUpdateAvailable = Boolean(
     latestOverallNpm && compareSemver(latestOverallNpm, currentNpm) > 0,
   );
-  const npmMajorUpdateAvailable = compareSemver(latestNpmInMajor, currentNpm) > 0;
+  const npmMajorUpdateAvailable = inMajorDataAvailable
+    ? compareSemver(latestNpmInMajor, currentNpm) > 0
+    : null;
+  const npmUpdateAvailable = npmMajorUpdateAvailable === true || npmOverallUpdateAvailable;
 
   return {
     node: {
@@ -75,12 +100,13 @@ export function evaluateToolchainPins({ nodePin, npmPin, nodeReleases, npmDistTa
     npm: {
       pin: currentNpm.raw,
       major: currentNpm.major,
-      latestInMajor: latestNpmInMajor.raw,
+      latestInMajor: latestNpmInMajor?.raw ?? null,
       latestOverall: latestOverallNpm?.raw ?? null,
-      updateAvailable: npmMajorUpdateAvailable || npmOverallUpdateAvailable,
+      inMajorDataAvailable,
+      updateAvailable: npmUpdateAvailable,
       updateInMajorAvailable: npmMajorUpdateAvailable,
       // Upstream npm dist-tags do not carry structured CVE flags; inspect release notes when an update exists.
-      securityCheckRequired: npmMajorUpdateAvailable || npmOverallUpdateAvailable,
+      securityCheckRequired: npmUpdateAvailable,
     },
   };
 }
