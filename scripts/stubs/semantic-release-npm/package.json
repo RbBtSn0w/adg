@@ -1,0 +1,9 @@
+{
+  "name": "@semantic-release/npm",
+  "version": "14.0.0-stub.0",
+  "private": true,
+  "description": "Local stub replacing unused @semantic-release/npm transitive dependency of semantic-release so bundled npm CLI is not installed in package-lock.json.",
+  "type": "module",
+  "main": "index.js",
+  "exports": "./index.js"
+}
