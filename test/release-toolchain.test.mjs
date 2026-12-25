@@ -7,6 +7,7 @@ import { SpanKind, SpanStatusCode } from '@opentelemetry/api';
 import test from 'node:test';
 import { parse } from 'yaml';
 import { checkLockedRuntime } from '../scripts/check-release-toolchain.mjs';
+import { evaluateToolchainPins } from '../scripts/check-release-toolchain-updates.mjs';
 
 const installed = { version: '26.0.1', engines: { node: '>=26.13' } };
 const fixture = { nodePin: '26.13.1', node: '26.13.1', npmPin: '12.2.2', npm: '12.2.2',
@@ -243,4 +244,95 @@ test('@semantic-release/npm local stub fails loudly if any lifecycle hook is inv
     assert.equal(typeof stub[hook], 'function', `expected ${hook} export`);
     assert.throws(() => stub[hook](), /disabled by the local override/);
   }
+});
+
+test('evaluateToolchainPins compares semver numerically and flags Node security updates', () => {
+  const upToDate = evaluateToolchainPins({
+    nodePin: '26.13.1',
+    npmPin: '12.2.2',
+    nodeReleases: [{ version: 'v26.13.1', security: true }, { version: 'v27.0.0', security: true }],
+    npmDistTags: { latest: '12.2.2', 'latest-12': '12.2.2' },
+  });
+  assert.deepEqual(upToDate.node, {
+    pin: '26.13.1',
+    major: 26,
+    latestInMajor: '26.13.1',
+    updateAvailable: false,
+    securityUpdateAvailable: false,
+  });
+  assert.equal(upToDate.npm.updateAvailable, false);
+  assert.equal(upToDate.npm.inMajorDataAvailable, true);
+  assert.equal(upToDate.npm.securityCheckRequired, false);
+
+  const nonSecurityUpdate = evaluateToolchainPins({
+    nodePin: '26.9.0',
+    npmPin: '12.2.2',
+    nodeReleases: [{ version: 'v26.10.0', security: false }],
+    npmDistTags: { latest: '12.2.3', 'next-12': '12.2.3' },
+  });
+  assert.equal(nonSecurityUpdate.node.latestInMajor, '26.10.0');
+  assert.equal(nonSecurityUpdate.node.updateAvailable, true);
+  assert.equal(nonSecurityUpdate.node.securityUpdateAvailable, false);
+  assert.equal(nonSecurityUpdate.npm.latestInMajor, '12.2.3');
+  assert.equal(nonSecurityUpdate.npm.inMajorDataAvailable, true);
+  assert.equal(nonSecurityUpdate.npm.updateInMajorAvailable, true);
+  assert.equal(nonSecurityUpdate.npm.securityCheckRequired, true);
+
+  const securityAndMajorUpdate = evaluateToolchainPins({
+    nodePin: '26.13.1',
+    npmPin: '12.2.2',
+    nodeReleases: [
+      { version: 'v26.13.2', security: true },
+      { version: 'v26.14.0', security: false },
+    ],
+    npmDistTags: { latest: '13.0.0', 'latest-12': '12.2.2' },
+  });
+  assert.equal(securityAndMajorUpdate.node.latestInMajor, '26.14.0');
+  assert.equal(securityAndMajorUpdate.node.updateAvailable, true);
+  assert.equal(securityAndMajorUpdate.node.securityUpdateAvailable, true);
+  assert.equal(securityAndMajorUpdate.npm.latestInMajor, '12.2.2');
+  assert.equal(securityAndMajorUpdate.npm.latestOverall, '13.0.0');
+  assert.equal(securityAndMajorUpdate.npm.inMajorDataAvailable, true);
+  assert.equal(securityAndMajorUpdate.npm.updateInMajorAvailable, false);
+  assert.equal(securityAndMajorUpdate.npm.updateAvailable, true);
+
+  const missingInMajorTag = evaluateToolchainPins({
+    nodePin: '26.13.1',
+    npmPin: '12.2.2',
+    nodeReleases: [{ version: 'v26.13.1', security: false }],
+    npmDistTags: { latest: '13.0.0' },
+  });
+  assert.equal(missingInMajorTag.npm.latestInMajor, null);
+  assert.equal(missingInMajorTag.npm.latestOverall, '13.0.0');
+  assert.equal(missingInMajorTag.npm.inMajorDataAvailable, false);
+  assert.equal(missingInMajorTag.npm.updateInMajorAvailable, null);
+  assert.equal(missingInMajorTag.npm.updateAvailable, true);
+  assert.equal(missingInMajorTag.npm.securityCheckRequired, true);
+
+  const validNode = [{ version: 'v26.13.1', security: false }];
+  const validNpm = { latest: '12.2.2' };
+  for (const badNode of [{}, [], [{ version: 'v24.0.0', security: false }], [{ version: 'v26.13.1' }]]) {
+    assert.throws(
+      () => evaluateToolchainPins({ nodePin: '26.13.1', npmPin: '12.2.2', nodeReleases: badNode, npmDistTags: validNpm }),
+      /Invalid Node release/,
+    );
+  }
+  for (const badNpm of [null, [], {}, { latest: 'invalid' }, { 'next-11': '11.21.3' }]) {
+    assert.throws(
+      () => evaluateToolchainPins({ nodePin: '26.13.1', npmPin: '12.2.2', nodeReleases: validNode, npmDistTags: badNpm }),
+      /Invalid npm dist-tags/,
+    );
+  }
+});
+
+test('dependabot ignores lock-stepped semantic-release majors and stubbed @semantic-release/npm', () => {
+  const dependabot = parse(readFileSync(new URL('../.github/dependabot.yml', import.meta.url), 'utf8'));
+  const npm = dependabot.updates.find(u => u['package-ecosystem'] === 'npm');
+  assert.ok(npm?.ignore, 'npm dependabot entry must declare ignore rules');
+  const findRule = name => npm.ignore.find(rule => rule['dependency-name'] === name);
+  assert.deepEqual(findRule('semantic-release')?.['update-types'], ['version-update:semver-major']);
+  assert.deepEqual(findRule('@semantic-release/*')?.['update-types'], ['version-update:semver-major']);
+  const srNpmRule = findRule('@semantic-release/npm');
+  assert.ok(srNpmRule, '@semantic-release/npm must be ignored in dependabot.yml');
+  assert.equal(srNpmRule['update-types'], undefined);
 });
