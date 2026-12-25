@@ -34,6 +34,7 @@
     "skills:vendor": "node scripts/skills-governance.mjs",
     "check:vendor-deps": "node scripts/check-vendor-deps.mjs",
     "check:vendor-upstream": "node scripts/check-vendor-upstream.mjs",
+    "check:release-toolchain-updates": "node scripts/check-release-toolchain-updates.mjs",
     "audit:prod": "npm audit --omit=dev",
     "typecheck": "tsc --noEmit",
     "prepare": "npm run typecheck",

@@ -20,6 +20,14 @@ updates:
       # notes-generator 14 uses writer 8; preset 10 requires writer 9.
       - dependency-name: "conventional-changelog-conventionalcommits"
         update-types: ["version-update:semver-major"]
+      # Major semantic-release upgrades are lock-stepped with changelog presets and
+      # .github/actions/release-toolchain pins; upgrade them atomically in a dedicated PR.
+      - dependency-name: "semantic-release"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@semantic-release/*"
+        update-types: ["version-update:semver-major"]
+      # Intentionally replaced with a local fail-loud stub in scripts/stubs/semantic-release-npm.
+      - dependency-name: "@semantic-release/npm"
     groups:
       opentelemetry:
         patterns:
