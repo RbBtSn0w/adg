@@ -68,7 +68,7 @@
   "devDependencies": {
     "@semantic-release/commit-analyzer": "^13.0.1",
     "@semantic-release/github": "^12.0.8",
-    "@semantic-release/npm": "^13.1.5",
+    "@semantic-release/npm": "file:./scripts/stubs/semantic-release-npm",
     "@semantic-release/release-notes-generator": "^14.1.1",
     "@types/node": "^26.6.5",
     "conventional-changelog-conventionalcommits": "^9.3.1",
@@ -79,20 +79,11 @@
     "import-from-esm": "2.0.0",
     "publint": "0.3.25"
   },
-  "comment:overrides": "Security floors for transitive development tooling: pin npm to 12.2.2 so its bundled undici is patched. The release toolchain pins live in .github/actions/release-toolchain. Other floors patch handlebars, postcss-selector-parser, http-cache-semantics, brace-expansion, ip-address, undici, and js-yaml.",
+  "comment:overrides": "Security floors for transitive development tooling: replace unused @semantic-release/npm with a local stub so semantic-release does not pull bundled npm CLI into package-lock.json (the release toolchain npm pin lives in .github/actions/release-toolchain). Other floors patch handlebars, semver, undici, and js-yaml.",
   "overrides": {
-    "npm": "12.2.2",
+    "@semantic-release/npm": "$@semantic-release/npm",
     "handlebars": "^4.7.10",
-    "postcss-selector-parser": "^7.1.6",
-    "http-cache-semantics": "^4.3.0",
-    "brace-expansion": "^5.0.12",
-    "ip-address": "^10.7.1",
-    "@actions/http-client": {
-      "undici": "^6.29.1"
-    },
-    "node-gyp": {
-      "undici": "^6.29.1"
-    },
+    "semver": "^7.8.6",
     "@semantic-release/github": {
       "undici": "^7.30.1"
     },

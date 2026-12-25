@@ -128,3 +128,61 @@ esac`);
   assert.equal(nodeSpans.length, 2, 'both fixtures must execute the launcher');
   for (const span of nodeSpans) assertSpan(span, 'node', SpanKind.CLIENT, 0, undefined);
 });
+
+test('package-lock.json excludes bundled npm CLI and stubs @semantic-release/npm', () => {
+  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  const lock = JSON.parse(readFileSync(new URL('../package-lock.json', import.meta.url), 'utf8'));
+  const packages = lock.packages ?? {};
+  const packageKeys = Object.keys(packages);
+  const npmEntries = packageKeys.filter(key => /(^|\/)node_modules\/npm(\/|$)/.test(key));
+  assert.deepEqual(npmEntries, [], 'package-lock.json must not re-introduce node_modules/npm');
+
+  const srNpmEntries = packageKeys.filter(key => /(^|\/)node_modules\/@semantic-release\/npm(\/|$)/.test(key));
+  assert.deepEqual(srNpmEntries, ['node_modules/@semantic-release/npm']);
+  assert.deepEqual(packages['node_modules/@semantic-release/npm'], {
+    resolved: 'scripts/stubs/semantic-release-npm',
+    link: true,
+  });
+  const stubEntry = packages['scripts/stubs/semantic-release-npm'];
+  assert.ok(stubEntry, 'expected scripts/stubs/semantic-release-npm entry in package-lock.json');
+  assert.equal(stubEntry.dependencies, undefined, 'local @semantic-release/npm stub must not declare dependencies');
+
+  const semverEntries = packageKeys.filter(key => /(^|\/)node_modules\/semver$/.test(key));
+  assert.ok(semverEntries.length > 0, 'expected at least one semver entry in package-lock.json');
+  for (const key of semverEntries) {
+    const semverVersion = packages[key]?.version ?? '';
+    const match = semverVersion.match(/^(\d+)\.(\d+)\.(\d+)$/);
+    assert.ok(match, `expected stable semver version at ${key}, got ${JSON.stringify(semverVersion)}`);
+    const [major, minor, patch] = match.slice(1).map(Number);
+    assert.ok(
+      major > 7 || (major === 7 && (minor > 8 || (minor === 8 && patch >= 6))),
+      `${key} must be >=7.8.6, found ${semverVersion}`,
+    );
+  }
+
+  function assertOverridesPresent(overrides, path = []) {
+    for (const [overrideName, overrideValue] of Object.entries(overrides ?? {})) {
+      if (overrideName === '.') continue;
+      const overridePath = [...path, overrideName];
+      const hasMatch = packageKeys.some(
+        key => key.endsWith(`/node_modules/${overrideName}`) || key === `node_modules/${overrideName}`,
+      );
+      assert.ok(
+        hasMatch,
+        `package.json override ${JSON.stringify(overridePath.join(' > '))} has no matching entry in package-lock.json`,
+      );
+      if (overrideValue && typeof overrideValue === 'object' && !Array.isArray(overrideValue)) {
+        assertOverridesPresent(overrideValue, overridePath);
+      }
+    }
+  }
+  assertOverridesPresent(pkg.overrides);
+});
+
+test('@semantic-release/npm local stub fails loudly if any lifecycle hook is invoked', async () => {
+  const stub = await import(new URL('../scripts/stubs/semantic-release-npm/index.js', import.meta.url));
+  for (const hook of ['verifyConditions', 'prepare', 'publish', 'addChannel']) {
+    assert.equal(typeof stub[hook], 'function', `expected ${hook} export`);
+    assert.throws(() => stub[hook](), /disabled by the local override/);
+  }
+});
