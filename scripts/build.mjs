@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { chmodSync, cpSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -42,7 +42,18 @@ cpSync(
   hookRunnerTarget
 );
 
-// 4. Ensure CLI executable bit
+// 4. Strip "exports" from nested dist/vendor/skills/package.json so publint --strict passes.
+// Keep vendor/skills/package.json untouched to preserve upstream provenance.
+const nestedVendorPkgPath = resolve(dist, "vendor", "skills", "package.json");
+if (existsSync(nestedVendorPkgPath)) {
+  const vendorPkg = JSON.parse(readFileSync(nestedVendorPkgPath, "utf8"));
+  if ("exports" in vendorPkg) {
+    delete vendorPkg.exports;
+    writeFileSync(nestedVendorPkgPath, `${JSON.stringify(vendorPkg, null, 2)}\n`);
+  }
+}
+
+// 5. Ensure CLI executable bit
 try {
   chmodSync(resolve(dist, "bin", "adg.js"), 0o755);
 } catch (err) {

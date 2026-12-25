@@ -31,11 +31,27 @@ try {
     if (!paths.has(required)) throw new Error(`packed artifact is missing ${required}`);
   }
   if ([...paths].some(path => path.startsWith('vendor/skills/src/') || path === 'vendor/skills/package.json')) throw new Error('Duplicate vendored source in archive');
+  const publintPkgPath = resolve(root, "node_modules", "publint", "package.json");
+  if (existsSync(publintPkgPath)) {
+    const publintPkg = JSON.parse(readFileSync(publintPkgPath, "utf8"));
+    const publintBin = typeof publintPkg.bin === "string" ? publintPkg.bin : publintPkg.bin?.publint;
+    if (!publintBin) throw new Error("publint package.json does not declare a bin entrypoint");
+    run(process.execPath, [resolve(root, "node_modules", "publint", publintBin), tarball, "--strict"], { shell: false });
+  }
   const installRoot = join(scratch, "install");
   run("npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund", "--prefix", installRoot, tarball]);
 
-  const pkg = JSON.parse(readFileSync(join(installRoot, "node_modules", "@rbbtsn0w", "adg", "package.json"), "utf8"));
-  const installedBin = join(installRoot, "node_modules", "@rbbtsn0w", "adg", "dist", "bin", "adg.js");
+  const installedPkgRoot = join(installRoot, "node_modules", "@rbbtsn0w", "adg");
+  const nestedVendorPkgPath = join(installedPkgRoot, "dist", "vendor", "skills", "package.json");
+  if (existsSync(nestedVendorPkgPath)) {
+    const nestedVendorPkg = JSON.parse(readFileSync(nestedVendorPkgPath, "utf8"));
+    if ("exports" in nestedVendorPkg) {
+      throw new Error('Nested dist/vendor/skills/package.json must not contain an "exports" field');
+    }
+  }
+
+  const pkg = JSON.parse(readFileSync(join(installedPkgRoot, "package.json"), "utf8"));
+  const installedBin = join(installedPkgRoot, "dist", "bin", "adg.js");
   const env = { ...process.env, HOME: scratch, USERPROFILE: scratch, XDG_STATE_HOME: join(scratch, "state"), DISABLE_TELEMETRY: "1" };
   const version = run(process.execPath, [installedBin, "--version"], { env });
   if (version.stdout.trim() !== pkg.version) throw new Error(`installed CLI reported ${version.stdout.trim()}, expected ${pkg.version}`);
