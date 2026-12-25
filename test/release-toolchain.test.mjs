@@ -129,6 +129,75 @@ esac`);
   for (const span of nodeSpans) assertSpan(span, 'node', SpanKind.CLIENT, 0, undefined);
 });
 
+function resolveDependencyKey(packages, fromKey, depName) {
+  let base = fromKey;
+  while (true) {
+    const candidate = base ? `${base}/node_modules/${depName}` : `node_modules/${depName}`;
+    if (Object.hasOwn(packages, candidate)) return candidate;
+    const idx = base.lastIndexOf('/node_modules/');
+    if (idx !== -1) {
+      base = base.slice(0, idx);
+    } else if (base) {
+      base = '';
+    } else {
+      return null;
+    }
+  }
+}
+
+function findNestedOverrideMatches(packages, parentKeys, targetName) {
+  const visited = new Set(parentKeys);
+  const queue = [...parentKeys];
+  const matches = new Set();
+
+  while (queue.length > 0) {
+    const current = queue.shift();
+    const entry = packages[current];
+    if (!entry) continue;
+    const specKey = entry.link && entry.resolved ? entry.resolved : current;
+    const specEntry = packages[specKey];
+    if (!specEntry) continue;
+
+    const depNames = new Set([
+      ...Object.keys(specEntry.dependencies ?? {}),
+      ...Object.keys(specEntry.optionalDependencies ?? {}),
+      ...Object.keys(specEntry.peerDependencies ?? {}),
+    ]);
+    for (const depName of depNames) {
+      const resolvedKey =
+        resolveDependencyKey(packages, current, depName) ??
+        (specKey !== current ? resolveDependencyKey(packages, specKey, depName) : null);
+      if (!resolvedKey) continue;
+      if (depName === targetName) matches.add(resolvedKey);
+      if (!visited.has(resolvedKey)) {
+        visited.add(resolvedKey);
+        queue.push(resolvedKey);
+      }
+    }
+  }
+  return [...matches];
+}
+
+function assertOverridesPresent(packages, overrides, parentKeys = null, path = []) {
+  const packageKeys = Object.keys(packages);
+  for (const [overrideName, overrideValue] of Object.entries(overrides ?? {})) {
+    if (overrideName === '.') continue;
+    const overridePath = [...path, overrideName];
+    const matches = parentKeys === null
+      ? packageKeys.filter(
+          key => key.endsWith(`/node_modules/${overrideName}`) || key === `node_modules/${overrideName}`,
+        )
+      : findNestedOverrideMatches(packages, parentKeys, overrideName);
+    assert.ok(
+      matches.length > 0,
+      `package.json override ${JSON.stringify(overridePath.join(' > '))} has no matching entry in package-lock.json`,
+    );
+    if (overrideValue && typeof overrideValue === 'object' && !Array.isArray(overrideValue)) {
+      assertOverridesPresent(packages, overrideValue, matches, overridePath);
+    }
+  }
+}
+
 test('package-lock.json excludes bundled npm CLI and stubs @semantic-release/npm', () => {
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   const lock = JSON.parse(readFileSync(new URL('../package-lock.json', import.meta.url), 'utf8'));
@@ -160,23 +229,12 @@ test('package-lock.json excludes bundled npm CLI and stubs @semantic-release/npm
     );
   }
 
-  function assertOverridesPresent(overrides, path = []) {
-    for (const [overrideName, overrideValue] of Object.entries(overrides ?? {})) {
-      if (overrideName === '.') continue;
-      const overridePath = [...path, overrideName];
-      const hasMatch = packageKeys.some(
-        key => key.endsWith(`/node_modules/${overrideName}`) || key === `node_modules/${overrideName}`,
-      );
-      assert.ok(
-        hasMatch,
-        `package.json override ${JSON.stringify(overridePath.join(' > '))} has no matching entry in package-lock.json`,
-      );
-      if (overrideValue && typeof overrideValue === 'object' && !Array.isArray(overrideValue)) {
-        assertOverridesPresent(overrideValue, overridePath);
-      }
-    }
-  }
-  assertOverridesPresent(pkg.overrides);
+  assertOverridesPresent(packages, pkg.overrides);
+  assert.throws(
+    () => assertOverridesPresent(packages, { semver: { '.': '^7.8.6', yaml: '^2.9.1' } }),
+    /semver > yaml/,
+    'dead nested override must be rejected even when target exists elsewhere in package-lock.json',
+  );
 });
 
 test('@semantic-release/npm local stub fails loudly if any lifecycle hook is invoked', async () => {
